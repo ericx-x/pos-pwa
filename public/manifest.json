@@ -1,0 +1,19 @@
+{
+  "name": "Nocte POS - Point of Sale PWA",
+  "short_name": "Nocte POS",
+  "description": "High-performance Progressive Web App Point of Sale system for retail and hospitality",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/pos-icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["business", "finance", "productivity"]
+}

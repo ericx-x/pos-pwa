@@ -1,5 +1,11 @@
 import { PGlite } from "@electric-sql/pglite";
 import { PGliteWorker } from "@electric-sql/pglite/worker";
+import { citext } from "@electric-sql/pglite/contrib/citext";
+import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { uuid_ossp } from "@electric-sql/pglite/contrib/uuid_ossp";
+
+const PGLITE_EXTENSIONS = { citext, btree_gist, pgcrypto, uuid_ossp };
 
 // PGlite is a superset of PGliteWorker (both implement PGliteInterface).
 // We type the singleton as PGlite for compatibility with the rest of the codebase.
@@ -47,7 +53,7 @@ export async function getDb(): Promise<PGlite> {
       }
 
       // SSR / Vitest: plain in-memory instance.
-      const instance = new PGlite();
+      const instance = new PGlite({ extensions: PGLITE_EXTENSIONS });
       await instance.waitReady;
       dbInstance = instance;
       return instance;

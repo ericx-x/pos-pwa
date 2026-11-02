@@ -12,12 +12,21 @@
  */
 import { worker } from "@electric-sql/pglite/worker";
 import { PGlite } from "@electric-sql/pglite";
+import { citext } from "@electric-sql/pglite/contrib/citext";
+import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { uuid_ossp } from "@electric-sql/pglite/contrib/uuid_ossp";
 
 worker({
   async init(options) {
     const dataDir =
       typeof indexedDB !== "undefined" ? "idb://pos-pwa-db" : undefined;
-    const instance = new PGlite(dataDir, options);
+    const instance = new PGlite(dataDir, {
+      ...options,
+      // Extension objects cannot be cloned across the worker boundary, so
+      // they must be imported and registered inside the worker itself.
+      extensions: { citext, btree_gist, pgcrypto, uuid_ossp },
+    });
     await instance.waitReady;
     return instance;
   },

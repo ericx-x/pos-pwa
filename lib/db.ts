@@ -1,6 +1,6 @@
 import { initDatabase } from "@/db/init";
 import { productsRepository } from "@/db/repositories/productsRepository";
-import { mapRowToProduct } from "@/context/product-context";
+import { mapRowToProduct } from "@/db/mappers";
 import { Product } from "@/types/pos";
 
 /**
@@ -11,7 +11,8 @@ export async function getDbInstance() {
 }
 
 /**
- * Fetches all products from PGlite database `products` table.
+ * Fetches all active products from the PGlite `products` table, mapped to the
+ * UI domain model.
  */
 export async function fetchProductosFromDb(): Promise<Product[]> {
   const rows = await productsRepository.getAllProducts();
@@ -19,7 +20,7 @@ export async function fetchProductosFromDb(): Promise<Product[]> {
 }
 
 /**
- * Updates product stock level in PGlite database.
+ * Updates product stock level in the PGlite `products` table.
  */
 export async function updateProductStockInDb(
   _db: any,

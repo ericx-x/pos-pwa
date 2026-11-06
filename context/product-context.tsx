@@ -12,8 +12,12 @@ import { Product, ProductCategory } from "@/types/pos";
 import { MOCK_PRODUCTS, MOCK_CATEGORIES } from "@/lib/mock-data";
 import { initDatabase } from "@/db/init";
 import { productsRepository } from "@/db/repositories/productsRepository";
-import { ProductRow, CategoryRow } from "@/db/types";
+import { mapRowToProduct, mapRowToCategory, buildCategoryList } from "@/db/mappers";
 import { PGlite } from "@electric-sql/pglite";
+
+// Re-export mappers so existing consumers that import from this module continue
+// to work without modification.
+export { mapRowToProduct, mapRowToCategory };
 
 interface ProductContextType {
   products: Product[];
@@ -31,45 +35,6 @@ interface ProductContextType {
 }
 
 const ProductContext = createContext<ProductContextType | undefined>(undefined);
-
-/**
- * Maps database ProductRow to UI Product model.
- */
-export function mapRowToProduct(row: ProductRow): Product {
-  return {
-    id: row.id,
-    name: row.name,
-    sku: row.sku,
-    barcode: row.sku,
-    descriptions: row.description || "",
-    price: Number(row.price),
-    cost: Number(row.cost),
-    categoryId: row.category_id || "all",
-    categoryName: row.category_name || "General",
-    stock: Number(row.stock),
-    lowStockThreshold: 10,
-    color: row.category_color || "#4F46E5",
-    isPopular: Number(row.stock) > 20,
-    isActive: row.is_active,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    syncedAt: null,
-  };
-}
-
-/**
- * Maps database CategoryRow to UI ProductCategory model.
- */
-export function mapRowToCategory(row: CategoryRow): ProductCategory {
-  return {
-    id: row.id,
-    name: row.name,
-    slug: row.name.toLowerCase().replace(/\s+/g, "-"),
-    iconName: "Package",
-    color: row.color,
-    itemCount: 0,
-  };
-}
 
 /**
  * Product Context Provider powered by PGlite IndexedDB repository.
@@ -104,10 +69,8 @@ export function ProductProvider({ children }: { children: React.ReactNode }) {
         if (!isMounted) return;
         setDb(instance);
 
-        const [productRows, categoryRows] = await Promise.all([
-          productsRepository.getAllProducts(),
-          productsRepository.getAllCategories(),
-        ]);
+        const { products: productRows, categories: categoryRows } =
+          await productsRepository.loadCatalog();
 
         if (isMounted) {
           if (productRows.length > 0) {
@@ -115,18 +78,7 @@ export function ProductProvider({ children }: { children: React.ReactNode }) {
           }
 
           if (categoryRows.length > 0) {
-            const mappedCategories: ProductCategory[] = [
-              {
-                id: "all",
-                name: "All Items",
-                slug: "all",
-                iconName: "LayoutGrid",
-                color: "#3b82f6",
-                itemCount: productRows.length,
-              },
-              ...categoryRows.map(mapRowToCategory),
-            ];
-            setCategories(mappedCategories);
+            setCategories(buildCategoryList(categoryRows, productRows.length));
           }
 
           setIsDbReady(true);

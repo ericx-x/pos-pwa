@@ -1,6 +1,11 @@
 import { getDb } from "../client";
 import { ProductRow, CategoryRow } from "../types";
 
+export interface CatalogSnapshot {
+  products: ProductRow[];
+  categories: CategoryRow[];
+}
+
 /**
  * Data Access Layer (DAL) for Products and Categories using PGlite.
  */
@@ -132,5 +137,21 @@ export const productsRepository = {
       `UPDATE products SET stock = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2;`,
       [newStock, productId]
     );
+  },
+
+  /**
+   * Fetches products and categories in a single parallel round-trip.
+   *
+   * Consumers that need both datasets (e.g. the initial catalog load in
+   * {@link ProductProvider}) should prefer this helper over calling
+   * {@link getAllProducts} and {@link getAllCategories} separately to avoid
+   * issuing redundant sequential queries.
+   */
+  async loadCatalog(): Promise<CatalogSnapshot> {
+    const [products, categories] = await Promise.all([
+      productsRepository.getAllProducts(),
+      productsRepository.getAllCategories(),
+    ]);
+    return { products, categories };
   },
 };

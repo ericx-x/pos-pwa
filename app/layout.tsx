@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { ServiceWorkerRegistration } from "@/components/pwa/service-worker-registration";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -48,6 +49,7 @@ export default function RootLayout({
     >
       <body className="h-full w-full overflow-hidden bg-background text-foreground">
         {children}
+        <ServiceWorkerRegistration />
       </body>
     </html>
   );

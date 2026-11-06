@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { usePOS } from "@/context/pos-context";
+import { useLocale } from "@/context/locale-context";
 import { cn, formatCurrency } from "@/lib/utils";
 import {
   Search,
@@ -15,22 +16,23 @@ import {
   Sun,
   Menu,
   Receipt,
-  Sparkles,
-  Layers,
-  Store,
   DollarSign,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 /**
  * POS Top Navigation Bar Component.
- * Features:
- * - High-speed search input with barcode integration
- * - Rounded 50% circular action triggers and pill badges
- * - Smooth `ease-in` transitions across hover, focus, and modal triggers
- * - Real-time PWA online/offline status & live digital clock
- * - Fullscreen toggle for dedicated POS hardware terminal mode
+ * Refactored to align with UI/UX Design Guidelines:
+ * - Minimal, glassmorphic header with diffuse ambient elevation
+ * - Monochromatic palette with subtle highlights and soft surface separation
+ * - Pill-based badges and 50% circular controls
+ * - Responsive spacing reserving top-right space on mobile/tablet for the sticky Ticket Dropdown
  */
 export function Navbar() {
   const {
@@ -45,6 +47,8 @@ export function Navbar() {
     toggleTheme,
     setIsMobileSidebarOpen,
   } = usePOS();
+
+  const { t } = useLocale();
 
   const [currentTime, setCurrentTime] = useState<string>("");
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -70,7 +74,10 @@ export function Navbar() {
   // Handle Fullscreen mode for POS Terminal
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
+      document.documentElement
+        .requestFullscreen()
+        .then(() => setIsFullscreen(true))
+        .catch(() => {});
     } else {
       if (document.exitFullscreen) {
         document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
@@ -80,136 +87,146 @@ export function Navbar() {
 
   return (
     <TooltipProvider delayDuration={150}>
-      <header className="sticky top-4 z-30 mx-4 mb-2 mt-4 flex h-16 shrink-0 items-center justify-between rounded-full border-none bg-white/70 backdrop-blur-md px-4 sm:px-6 transition-all duration-200 ease-in select-none shadow-md">
-        {/* Left Section: Mobile Menu & Fast Search */}
-        <div className="flex items-center gap-2 sm:gap-4 flex-1 max-w-xl">
-          {/* 50% Circular Mobile Menu Button */}
+      <header
+        className={cn(
+          "sticky top-3 z-30 mx-4 mb-2 mt-4 flex h-16 shrink-0 items-center justify-between rounded-full select-none transition-all duration-200 ease-in-out",
+          "backdrop-blur-md px-4 sm:px-6",
+          "lg:pr-6 pr-16 sm:pr-20", // Reserved breathing room on mobile/tablet for the sticky top-right Ticket dropdown
+          isDarkMode
+            ? "bg-black/70 border border-slate-800/60 shadow-[0_4px_24px_rgba(0,0,0,0.3)] text-slate-100"
+            : "bg-white/75 border border-white/60 shadow-[0_4px_20px_-2px_rgba(0,0,0,0.04)] text-slate-900"
+        )}
+      >
+        {/* ── Left Section: Mobile Menu Trigger & Unified Search ── */}
+        <div className="flex items-center gap-2 sm:gap-3 flex-1 max-w-xl">
+          {/* Circular Mobile Navigation Menu Trigger */}
           <button
+            type="button"
             onClick={() => setIsMobileSidebarOpen(true)}
             aria-label="Open navigation menu"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[50%] bg-muted text-foreground hover:bg-accent transition-all duration-200 ease-in active:scale-95 lg:hidden cursor-pointer border border-border/60"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white dark:bg-slate-900 text-foreground hover:bg-slate-50 dark:hover:bg-slate-800 shadow-xs border border-slate-100 dark:border-slate-800 transition-all duration-200 ease-in-out active:scale-90 lg:hidden cursor-pointer"
           >
             <Menu className="h-5 w-5" />
           </button>
 
-          {/* Search Bar with pill 50% rounded border and ease-in focus */}
+          {/* Search Bar with pill geometry and recessed soft shadow */}
           <div className="relative w-full">
             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-muted-foreground">
               <Search className="h-4 w-4" />
             </div>
             <Input
               type="text"
-              placeholder="Search product, SKU, or barcode (e.g. 75010001)..."
+              placeholder={t.navbar.search_placeholder}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               shape="pill"
-              className="w-full pl-10 pr-24 bg-white text-slate-900 border-none text-xs sm:text-sm transition-all duration-200 ease-in focus:ring-2 focus:ring-slate-200 shadow-sm"
+              className="w-full pl-10 pr-10 bg-white/90 dark:bg-slate-900/90 text-foreground border border-slate-100 dark:border-slate-800 text-xs sm:text-sm shadow-xs transition-all duration-200 ease-in-out focus:ring-2 focus:ring-slate-300 dark:focus:ring-slate-700"
             />
+
             {/* Quick Barcode Scan Trigger Inside Input */}
             <div className="absolute inset-y-0 right-1 flex items-center pr-1.5">
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
+                    type="button"
                     onClick={() => setIsScannerOpen(true)}
                     aria-label="Open barcode scanner"
-                    className="flex h-7 w-7 items-center justify-center rounded-[50%] bg-slate-50 border-none text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-all duration-200 ease-in shadow-sm cursor-pointer active:scale-90"
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-700 transition-all duration-200 ease-in-out shadow-xs cursor-pointer active:scale-90"
                   >
                     <ScanBarcode className="h-3.5 w-3.5" />
                   </button>
                 </TooltipTrigger>
-                <TooltipContent side="bottom" className="rounded-full">
-                  Scan Barcode (F4)
+                <TooltipContent side="bottom" className="rounded-full text-xs">
+                  {t.navbar.scan_barcode}
                 </TooltipContent>
               </Tooltip>
             </div>
           </div>
         </div>
 
-        {/* Right Section: Status Pills & Circular 50% Quick Action Buttons */}
-        <div className="flex items-center gap-2 sm:gap-3 pl-2">
+        {/* ── Right Section: Status Badges & Circular Action Controls ── */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 pl-2">
           {/* Register Shift Summary Pill (Desktop) */}
-          <div className="hidden xl:flex items-center gap-2 rounded-full bg-white px-3.5 py-1.5 border-none shadow-sm text-xs transition-all duration-200 ease-in">
-            <DollarSign className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span className="text-slate-500 font-medium">Shift Sales:</span>
-            <span className="font-bold text-slate-900">
+          <div className="hidden xl:flex items-center gap-2 rounded-full bg-white dark:bg-slate-900 px-3.5 py-1.5 shadow-xs border border-slate-100 dark:border-slate-800 text-xs transition-all duration-200">
+            <DollarSign className="h-3.5 w-3.5 text-slate-600 dark:text-slate-400" />
+            <span className="text-muted-foreground font-medium">
+              {t.navbar.shift_sales}
+            </span>
+            <span className="font-bold font-mono text-foreground">
               {formatCurrency(shift.totalSales)}
             </span>
           </div>
 
           {/* Real-time PWA Online / Offline Pill */}
-          <div
-            className={cn(
-              "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border-none transition-all duration-200 ease-in shadow-sm",
-              isOnline
-                ? "bg-white text-emerald-700"
-                : "bg-white text-rose-700"
-            )}
-          >
+          <div className="flex items-center gap-1.5 rounded-full bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold shadow-xs border border-slate-100 dark:border-slate-800 transition-all duration-200">
             {isOnline ? (
               <>
-                <span className="h-2 w-2 rounded-[50%] bg-emerald-500 animate-pulse" />
-                <Wifi className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">Online</span>
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                <Wifi className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span className="hidden md:inline">{t.navbar.online}</span>
               </>
             ) : (
               <>
-                <span className="h-2 w-2 rounded-[50%] bg-rose-500" />
-                <WifiOff className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">Offline Mode</span>
+                <span className="h-2 w-2 rounded-full bg-rose-500" />
+                <WifiOff className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
+                <span className="hidden md:inline">{t.navbar.offline}</span>
               </>
             )}
           </div>
 
-          {/* Live POS Clock Pill */}
-          <div className="hidden sm:flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-mono font-medium text-slate-700 border-none shadow-sm transition-all duration-200 ease-in">
-            <Clock className="h-3.5 w-3.5 text-slate-500" />
+          {/* Live POS Digital Clock Pill */}
+          <div className="hidden sm:flex items-center gap-1.5 rounded-full bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono font-medium text-slate-700 dark:text-slate-300 shadow-xs border border-slate-100 dark:border-slate-800 transition-all duration-200">
+            <Clock className="h-3.5 w-3.5 text-muted-foreground" />
             <span>{currentTime || "00:00:00"}</span>
           </div>
 
-          {/* 50% Circular Barcode Scanner Trigger */}
+          {/* Circular Barcode Scanner Trigger Button */}
           <Tooltip>
             <TooltipTrigger asChild>
               <button
+                type="button"
                 onClick={() => setIsScannerOpen(true)}
                 aria-label="Scan barcode"
-                className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-[50%] bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 border-none shadow-sm transition-all duration-200 ease-in active:scale-90 cursor-pointer"
+                className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-xs border border-slate-100 dark:border-slate-800 transition-all duration-200 ease-in-out active:scale-90 cursor-pointer"
               >
                 <ScanBarcode className="h-4 w-4" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side="bottom" className="rounded-full shadow-sm bg-slate-900 text-white border-none">
-              Barcode Scanner
+            <TooltipContent side="bottom" className="rounded-full text-xs">
+              {t.navbar.barcode_scanner}
             </TooltipContent>
           </Tooltip>
 
-          {/* 50% Circular Held Orders Button with Badge */}
+          {/* Circular Held Orders Button with Badge */}
           <Tooltip>
             <TooltipTrigger asChild>
               <button
+                type="button"
                 onClick={() => setCurrentView("orders")}
                 aria-label="View held orders"
-                className="relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-[50%] bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 border-none shadow-sm transition-all duration-200 ease-in active:scale-90 cursor-pointer"
+                className="relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-xs border border-slate-100 dark:border-slate-800 transition-all duration-200 ease-in-out active:scale-90 cursor-pointer"
               >
                 <Receipt className="h-4 w-4" />
                 {heldOrders.length > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-[50%] bg-amber-500 text-[10px] font-bold text-white shadow-sm animate-bounce border-none">
+                  <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 dark:bg-white text-[10px] font-bold text-white dark:text-slate-900 shadow-xs animate-in zoom-in-75">
                     {heldOrders.length}
                   </span>
                 )}
               </button>
             </TooltipTrigger>
-            <TooltipContent side="bottom" className="rounded-full shadow-sm bg-slate-900 text-white border-none">
-              Held Orders ({heldOrders.length})
+            <TooltipContent side="bottom" className="rounded-full text-xs">
+              {t.navbar.held_orders} ({heldOrders.length})
             </TooltipContent>
           </Tooltip>
 
-          {/* 50% Circular Dark/Light Mode Switcher */}
+          {/* Circular Dark/Light Mode Switcher */}
           <Tooltip>
             <TooltipTrigger asChild>
               <button
+                type="button"
                 onClick={toggleTheme}
                 aria-label="Toggle theme"
-                className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-[50%] bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 border-none shadow-sm transition-all duration-200 ease-in active:scale-90 cursor-pointer"
+                className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-xs border border-slate-100 dark:border-slate-800 transition-all duration-200 ease-in-out active:scale-90 cursor-pointer"
               >
                 {isDarkMode ? (
                   <Sun className="h-4 w-4 text-amber-400" />
@@ -218,18 +235,19 @@ export function Navbar() {
                 )}
               </button>
             </TooltipTrigger>
-            <TooltipContent side="bottom" className="rounded-full shadow-sm bg-slate-900 text-white border-none">
-              {isDarkMode ? "Light Mode" : "Dark Mode"}
+            <TooltipContent side="bottom" className="rounded-full text-xs">
+              {isDarkMode ? t.navbar.light_mode : t.navbar.dark_mode}
             </TooltipContent>
           </Tooltip>
 
-          {/* 50% Circular Fullscreen Button */}
+          {/* Circular Fullscreen Toggle */}
           <Tooltip>
             <TooltipTrigger asChild>
               <button
+                type="button"
                 onClick={toggleFullscreen}
                 aria-label="Toggle POS Fullscreen"
-                className="hidden md:flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-[50%] bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 border-none shadow-sm transition-all duration-200 ease-in active:scale-90 cursor-pointer"
+                className="hidden md:flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-xs border border-slate-100 dark:border-slate-800 transition-all duration-200 ease-in-out active:scale-90 cursor-pointer"
               >
                 {isFullscreen ? (
                   <Minimize className="h-4 w-4" />
@@ -238,8 +256,8 @@ export function Navbar() {
                 )}
               </button>
             </TooltipTrigger>
-            <TooltipContent side="bottom" className="rounded-full shadow-sm bg-slate-900 text-white border-none">
-              {isFullscreen ? "Exit Fullscreen" : "POS Fullscreen Mode"}
+            <TooltipContent side="bottom" className="rounded-full text-xs">
+              {isFullscreen ? t.navbar.exit_fullscreen : t.navbar.pos_fullscreen}
             </TooltipContent>
           </Tooltip>
         </div>

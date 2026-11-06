@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { usePOS } from "@/context/pos-context";
+import { useLocale } from "@/context/locale-context";
 import {
   Dialog,
   DialogContent,
@@ -21,9 +22,15 @@ interface BarcodeModalProps {
 
 /**
  * Barcode Scanner Modal for Quick Item Lookup and Barcode Gun Input.
+ * Aligned with UI/UX Design Guidelines:
+ * - Minimal, monochromatic surfaces with subtle highlights
+ * - Pill-based badges and circular 50% controls
+ * - Refined spacing and clear visual hierarchy
  */
 export function BarcodeModal({ isOpen, onClose }: BarcodeModalProps) {
   const { barcodeScanProduct, products } = usePOS();
+  const { t } = useLocale();
+
   const [barcodeInput, setBarcodeInput] = useState<string>("");
   const [lastScannedMessage, setLastScannedMessage] = useState<string | null>(null);
   const [hasError, setHasError] = useState<boolean>(false);
@@ -34,11 +41,11 @@ export function BarcodeModal({ isOpen, onClose }: BarcodeModalProps) {
 
     const matched = barcodeScanProduct(barcodeInput.trim());
     if (matched) {
-      setLastScannedMessage(`Added: ${matched.name} (${formatCurrency(matched.price)})`);
+      setLastScannedMessage(`${t.barcode.added}: ${matched.name} (${formatCurrency(matched.price)})`);
       setHasError(false);
       setBarcodeInput("");
     } else {
-      setLastScannedMessage(`No item found matching barcode/SKU "${barcodeInput}"`);
+      setLastScannedMessage(t.barcode.not_found.replace("{code}", barcodeInput));
       setHasError(true);
     }
   };
@@ -46,23 +53,23 @@ export function BarcodeModal({ isOpen, onClose }: BarcodeModalProps) {
   const handleQuickBarcode = (barcode: string) => {
     const matched = barcodeScanProduct(barcode);
     if (matched) {
-      setLastScannedMessage(`Added: ${matched.name} (${formatCurrency(matched.price)})`);
+      setLastScannedMessage(`${t.barcode.added}: ${matched.name} (${formatCurrency(matched.price)})`);
       setHasError(false);
     }
   };
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-md p-6 rounded-3xl border border-border bg-card">
+      <DialogContent className="max-w-md p-6 rounded-[32px] border border-slate-100/80 dark:border-border/40 bg-white dark:bg-card shadow-2xl">
         <DialogHeader className="space-y-1">
-          <DialogTitle className="text-lg font-bold flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-[50%] bg-primary/10 text-primary">
+          <DialogTitle className="text-lg font-bold flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs">
               <ScanBarcode className="h-4 w-4" />
             </span>
-            Barcode / SKU Scanner
+            {t.barcode.title}
           </DialogTitle>
-          <DialogDescription className="text-xs">
-            Scan with a USB/Bluetooth barcode reader or simulate below.
+          <DialogDescription className="text-xs text-muted-foreground">
+            {t.barcode.description}
           </DialogDescription>
         </DialogHeader>
 
@@ -71,29 +78,29 @@ export function BarcodeModal({ isOpen, onClose }: BarcodeModalProps) {
           <form onSubmit={handleScanSubmit} className="flex gap-2">
             <Input
               type="text"
-              placeholder="Scan or type barcode (e.g. 75010001)..."
+              placeholder={t.barcode.placeholder}
               value={barcodeInput}
               onChange={(e) => setBarcodeInput(e.target.value)}
               shape="pill"
               autoFocus
-              className="text-xs sm:text-sm font-mono"
+              className="text-xs sm:text-sm font-mono bg-white dark:bg-card border border-slate-200/60 dark:border-border/50"
             />
             <Button
               type="submit"
               shape="pill"
-              className="px-5 text-xs font-bold shrink-0 bg-primary hover:bg-primary/90 text-primary-foreground"
+              className="px-5 text-xs font-bold shrink-0 bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 shadow-xs"
             >
-              SCAN
+              {t.barcode.scan}
             </Button>
           </form>
 
           {/* Feedback banner */}
           {lastScannedMessage && (
             <div
-              className={`flex items-center gap-2 p-3 rounded-2xl text-xs font-medium border animate-in fade-in-50 duration-200 ease-in ${
+              className={`flex items-center gap-2 p-3.5 rounded-[20px] text-xs font-semibold animate-in fade-in-50 duration-200 ease-in ${
                 hasError
-                  ? "bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800"
-                  : "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                  ? "bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+                  : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
               }`}
             >
               {hasError ? (
@@ -106,9 +113,9 @@ export function BarcodeModal({ isOpen, onClose }: BarcodeModalProps) {
           )}
 
           {/* Quick Barcode Testing Shortcuts */}
-          <div className="space-y-2 pt-2 border-t border-border">
+          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-border/40">
             <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-              Quick Test Barcodes
+              {t.barcode.quick_barcodes}
             </span>
             <div className="grid grid-cols-2 gap-2">
               {products.slice(0, 4).map((p) => (
@@ -116,7 +123,7 @@ export function BarcodeModal({ isOpen, onClose }: BarcodeModalProps) {
                   key={p.id}
                   type="button"
                   onClick={() => handleQuickBarcode(p.barcode)}
-                  className="flex items-center justify-between p-2 rounded-2xl bg-muted/50 hover:bg-muted border border-border/80 text-left text-xs transition-all duration-150 ease-in cursor-pointer select-none active:scale-95"
+                  className="flex items-center justify-between p-2.5 rounded-[20px] bg-slate-50/70 dark:bg-slate-900/30 hover:bg-slate-100/60 dark:hover:bg-slate-800/40 border border-slate-100/60 dark:border-border/30 text-left text-xs transition-all duration-150 ease-in cursor-pointer select-none active:scale-95"
                 >
                   <div className="flex flex-col truncate pr-1">
                     <span className="font-semibold text-foreground truncate">
@@ -126,8 +133,8 @@ export function BarcodeModal({ isOpen, onClose }: BarcodeModalProps) {
                       {p.barcode}
                     </span>
                   </div>
-                  <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[50%] bg-primary/15 text-primary">
-                    <Plus className="h-3.5 w-3.5" />
+                  <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs">
+                    <Plus className="h-3 w-3" />
                   </div>
                 </button>
               ))}
@@ -143,7 +150,7 @@ export function BarcodeModal({ isOpen, onClose }: BarcodeModalProps) {
             onClick={onClose}
             className="text-xs"
           >
-            Done Scanning
+            {t.barcode.done}
           </Button>
         </div>
       </DialogContent>

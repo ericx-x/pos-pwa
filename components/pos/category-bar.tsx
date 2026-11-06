@@ -25,7 +25,7 @@ function getCategoryIcon(name: string, className = "h-4 w-4") {
 
 /**
  * Fast Category Selector Bar for POS Catalog.
- * Styled with 50% pill buttons and smooth ease-in active highlights.
+ * Styled with soft pill geometry, tactile feedback, and monochromatic visual hierarchy.
  */
 export function CategoryBar() {
   const { categories, selectedCategory, setSelectedCategory, products } = usePOS();
@@ -36,7 +36,7 @@ export function CategoryBar() {
   };
 
   return (
-    <div className="flex items-center gap-2 overflow-x-auto pb-2 pt-1 no-scrollbar select-none">
+    <div className="flex items-center gap-2 overflow-x-auto pb-2 pt-0.5 no-scrollbar select-none">
       {categories.map((category) => {
         const isSelected = selectedCategory === category.id;
         const count = getCategoryCount(category.id);
@@ -44,33 +44,34 @@ export function CategoryBar() {
         return (
           <button
             key={category.id}
+            type="button"
             onClick={() => setSelectedCategory(category.id)}
             className={cn(
-              "flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-xs sm:text-sm font-semibold transition-all duration-200 ease-in cursor-pointer border active:scale-95 shadow-xs",
+              "flex shrink-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-all duration-200 ease-in-out cursor-pointer active:scale-95 shadow-xs",
               isSelected
-                ? "bg-primary text-primary-foreground border-primary shadow-md shadow-primary/20"
-                : "bg-card text-muted-foreground border-border hover:bg-accent hover:text-foreground"
+                ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm"
+                : "bg-white/80 dark:bg-card/70 text-muted-foreground border border-slate-100/80 dark:border-border/40 hover:bg-white dark:hover:bg-card hover:text-foreground"
             )}
           >
-            {/* 50% Circular Icon container */}
+            {/* Circular Icon Container */}
             <div
               className={cn(
-                "flex h-6 w-6 shrink-0 items-center justify-center rounded-[50%] transition-colors duration-150 ease-in",
+                "flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors duration-150",
                 isSelected
-                  ? "bg-white/20 text-white"
-                  : "bg-muted text-foreground"
+                  ? "bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-900"
+                  : "bg-slate-100 dark:bg-muted text-foreground"
               )}
             >
               {getCategoryIcon(category.iconName, "h-3.5 w-3.5")}
             </div>
             <span>{category.name}</span>
-            {/* 50% Rounded Count Badge */}
+            {/* Pill Count Badge */}
             <span
               className={cn(
-                "flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold transition-colors duration-150 ease-in",
+                "flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold transition-colors duration-150",
                 isSelected
-                  ? "bg-white/20 text-white"
-                  : "bg-muted text-muted-foreground"
+                  ? "bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-900"
+                  : "bg-slate-100 dark:bg-muted text-muted-foreground"
               )}
             >
               {count}

@@ -2,6 +2,7 @@
 
 import React, { useEffect } from "react";
 import { POSProvider, usePOS } from "@/context/pos-context";
+import { LocaleProvider } from "@/context/locale-context";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Navbar } from "@/components/layout/navbar";
 import { POSTerminalView } from "@/components/views/pos-terminal-view";
@@ -79,8 +80,10 @@ function POSShellContent() {
  */
 export function POSShell() {
   return (
-    <POSProvider>
-      <POSShellContent />
-    </POSProvider>
+    <LocaleProvider>
+      <POSProvider>
+        <POSShellContent />
+      </POSProvider>
+    </LocaleProvider>
   );
 }

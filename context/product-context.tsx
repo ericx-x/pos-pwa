@@ -11,7 +11,7 @@ import React, {
 import { Product, ProductCategory } from "@/types/pos";
 import { MOCK_PRODUCTS, MOCK_CATEGORIES } from "@/lib/mock-data";
 import { initDatabase } from "@/db/init";
-import { productsRepository } from "@/db/repositories/productsRepository";
+import { catalogRepository } from "@/db/repositories/catalogRepository";
 import { mapRowToProduct, mapRowToCategory, buildCategoryList } from "@/db/mappers";
 import { PGlite } from "@electric-sql/pglite";
 
@@ -50,7 +50,7 @@ export function ProductProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProducts = useCallback(async () => {
     try {
-      const rows = await productsRepository.getAllProducts();
+      const rows = await catalogRepository.getAllProducts();
       if (rows.length > 0) {
         setProducts(rows.map(mapRowToProduct));
       }
@@ -70,7 +70,7 @@ export function ProductProvider({ children }: { children: React.ReactNode }) {
         setDb(instance);
 
         const { products: productRows, categories: categoryRows } =
-          await productsRepository.loadCatalog();
+          await catalogRepository.loadCatalog();
 
         if (isMounted) {
           if (productRows.length > 0) {
@@ -104,7 +104,7 @@ export function ProductProvider({ children }: { children: React.ReactNode }) {
       );
 
       try {
-        await productsRepository.updateStock(productId, newStock);
+        await catalogRepository.updateStock(productId, newStock);
       } catch (err) {
         console.error("Failed to update product stock in PGlite repository:", err);
       }

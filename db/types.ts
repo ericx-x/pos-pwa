@@ -1,5 +1,10 @@
 /**
- * Database type definitions derived strictly from `./db/schema.sql`.
+ * Database type definitions derived from the operative DDL schema
+ * (`db/init.ts`) and aligned with the domain model defined in the full
+ * SQL schema files under `db/schema/`.
+ *
+ * Row types mirror the exact column names and types returned by PGlite
+ * queries. Input types express the data required to create new records.
  */
 
 export interface CategoryRow {
@@ -78,4 +83,11 @@ export interface CreateSaleInput {
   amountPaid: number;
   changeGiven: number;
   items: CreateSaleItemInput[];
+}
+
+/** Input required to enqueue an event in the `sync_queue` outbox. */
+export interface EnqueueSyncInput {
+  entityType: string;
+  entityId: string;
+  payload: unknown;
 }

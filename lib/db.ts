@@ -1,5 +1,5 @@
 import { initDatabase } from "@/db/init";
-import { productsRepository } from "@/db/repositories/productsRepository";
+import { catalogRepository } from "@/db/repositories/catalogRepository";
 import { mapRowToProduct } from "@/db/mappers";
 import { Product } from "@/types/pos";
 
@@ -15,7 +15,7 @@ export async function getDbInstance() {
  * UI domain model.
  */
 export async function fetchProductosFromDb(): Promise<Product[]> {
-  const rows = await productsRepository.getAllProducts();
+  const rows = await catalogRepository.getAllProducts();
   return rows.map(mapRowToProduct);
 }
 
@@ -27,5 +27,5 @@ export async function updateProductStockInDb(
   productId: string,
   newStock: number
 ): Promise<void> {
-  await productsRepository.updateStock(productId, newStock);
+  await catalogRepository.updateStock(productId, newStock);
 }

@@ -1,169 +1,157 @@
 import { getDb } from "../client";
-import { CreateSaleInput, SaleRow, SaleItemRow, SyncQueueRow } from "../types";
+import { CreateSaleInput, SaleRow, SaleItemRow } from "../types";
 
+/**
+ * A completed sale header with its line items, as returned by
+ * {@link salesRepository.createSale}.
+ */
 export interface SaleWithItems {
   sale: SaleRow;
   items: SaleItemRow[];
 }
 
 /**
- * Data Access Layer (DAL) for Sales, Line Items, and Sync Queue using PGlite transactions.
+ * Repository for the **Sales** aggregate: `sales` and `sale_items`.
+ *
+ * The sales aggregate is the central transactional boundary of the POS.
+ * Every checkout atomically writes the sale header, its line items, deducts
+ * product stock, and appends an event to the `sync_queue` outbox — all
+ * inside a single PGlite transaction, matching the behaviour of the
+ * `ingest_offline_sale` / `complete_offline_sale` stored procedures in the
+ * full schema (`db/schema/procedures/core.sql`).
+ *
+ * Sync-queue writes are performed within the same transaction object so they
+ * share the same commit/rollback boundary without routing through
+ * `syncQueueRepository` (which opens its own connection). This keeps the
+ * atomicity guarantee intact.
  */
 export const salesRepository = {
   /**
-   * Creates a new sale record inside an ATOMIC SQL TRANSACTION.
-   * Steps:
-   *  a. BEGIN
-   *  b. Insert record into `sales`.
-   *  c. Insert line items into `sale_items`.
-   *  d. Deduct product stock (`UPDATE products SET stock = stock - quantity WHERE id = product_id`).
-   *  e. Insert complete sale payload into `sync_queue` outbox with status = 'pending'.
-   *  f. COMMIT (ROLLBACK on any failure).
+   * Creates a new sale inside an atomic SQL transaction.
+   *
+   * Steps executed within a single `BEGIN … COMMIT` block:
+   *  1. Insert the sale header into `sales`.
+   *  2. Insert each line into `sale_items`.
+   *  3. Deduct the sold quantity from `products.stock`.
+   *  4. Append the full sale payload to `sync_queue` with `status = 'pending'`.
+   *
+   * Any failure rolls back the entire transaction, leaving the database in
+   * the state it was in before the call.
+   *
+   * @param saleData - Validated sale header and line-item data.
+   * @returns The persisted sale header and all inserted line items.
+   * @throws If a referenced product is not found or any DB constraint is violated.
    */
   async createSale(saleData: CreateSaleInput): Promise<SaleWithItems> {
     const db = await getDb();
 
-    // Execute within an atomic PGlite transaction
-    return await db.transaction(async (tx) => {
-      try {
-        // b. Insert record into `sales`
-        const saleResult = await tx.query<SaleRow>(
-          `
-          INSERT INTO sales (
-            subtotal,
-            discount,
-            total,
-            payment_method,
-            amount_paid,
-            change_given,
-            status
-          ) VALUES ($1, $2, $3, $4, $5, $6, 'completed')
-          RETURNING 
-            id,
-            subtotal::float as subtotal,
-            discount::float as discount,
-            total::float as total,
-            payment_method,
-            amount_paid::float as amount_paid,
-            change_given::float as change_given,
-            status,
-            created_at;
-        `,
+    return db.transaction(async (tx) => {
+      // 1. Insert sale header
+      const saleResult = await tx.query<SaleRow>(
+        `INSERT INTO sales (
+           subtotal, discount, total,
+           payment_method, amount_paid, change_given, status
+         ) VALUES ($1, $2, $3, $4, $5, $6, 'completed')
+         RETURNING
+           id,
+           subtotal::float      AS subtotal,
+           discount::float      AS discount,
+           total::float         AS total,
+           payment_method,
+           amount_paid::float   AS amount_paid,
+           change_given::float  AS change_given,
+           status,
+           created_at;`,
+        [
+          saleData.subtotal,
+          saleData.discount,
+          saleData.total,
+          saleData.paymentMethod,
+          saleData.amountPaid,
+          saleData.changeGiven,
+        ]
+      );
+
+      const sale = saleResult.rows[0];
+      if (!sale) {
+        throw new Error("Failed to insert sale header into the database.");
+      }
+
+      const insertedItems: SaleItemRow[] = [];
+
+      for (const item of saleData.items) {
+        // 2. Insert line item
+        const itemResult = await tx.query<SaleItemRow>(
+          `INSERT INTO sale_items (
+             sale_id, product_id, product_name,
+             quantity, unit_price, subtotal
+           ) VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING
+             id,
+             sale_id,
+             product_id,
+             product_name,
+             quantity::float    AS quantity,
+             unit_price::float  AS unit_price,
+             subtotal::float    AS subtotal;`,
           [
-            saleData.subtotal,
-            saleData.discount,
-            saleData.total,
-            saleData.paymentMethod,
-            saleData.amountPaid,
-            saleData.changeGiven,
+            sale.id,
+            item.productId,
+            item.productName,
+            item.quantity,
+            item.unitPrice,
+            item.subtotal,
           ]
         );
+        insertedItems.push(itemResult.rows[0]);
 
-        const sale = saleResult.rows[0];
-        if (!sale) {
-          throw new Error("Failed to insert sale header into database.");
-        }
-
-        const insertedItems: SaleItemRow[] = [];
-
-        // c. Insert items into `sale_items` & d. Deduct stock in `products`
-        for (const item of saleData.items) {
-          // c. Insert item
-          const itemResult = await tx.query<SaleItemRow>(
-            `
-            INSERT INTO sale_items (
-              sale_id,
-              product_id,
-              product_name,
-              quantity,
-              unit_price,
-              subtotal
-            ) VALUES ($1, $2, $3, $4, $5, $6)
-            RETURNING 
-              id,
-              sale_id,
-              product_id,
-              product_name,
-              quantity::float as quantity,
-              unit_price::float as unit_price,
-              subtotal::float as subtotal;
-          `,
-            [
-              sale.id,
-              item.productId,
-              item.productName,
-              item.quantity,
-              item.unitPrice,
-              item.subtotal,
-            ]
-          );
-
-          insertedItems.push(itemResult.rows[0]);
-
-          // d. Deduct stock in `products`
-          const updateStockRes = await tx.query(
-            `
-            UPDATE products 
-            SET stock = stock - $1, 
-                updated_at = CURRENT_TIMESTAMP 
-            WHERE id = $2
-            RETURNING stock;
-          `,
-            [item.quantity, item.productId]
-          );
-
-          if (updateStockRes.rows.length === 0) {
-            throw new Error(`Product ID "${item.productId}" not found in database for stock deduction.`);
-          }
-        }
-
-        // e. Insert complete sale payload into `sync_queue` outbox with status = 'pending'
-        const syncPayload = {
-          sale,
-          items: insertedItems,
-          createdAt: new Date().toISOString(),
-        };
-
-        await tx.query(
-          `
-          INSERT INTO sync_queue (
-            entity_type,
-            entity_id,
-            payload,
-            status,
-            attempts
-          ) VALUES ($1, $2, $3, 'pending', 0);
-        `,
-          ['sale', sale.id, JSON.stringify(syncPayload)]
+        // 3. Deduct stock — fails if product_id does not exist
+        const stockResult = await tx.query(
+          `UPDATE products
+           SET stock = stock - $1, updated_at = CURRENT_TIMESTAMP
+           WHERE id = $2
+           RETURNING stock;`,
+          [item.quantity, item.productId]
         );
 
-        // f. Transaction commits automatically on return
-        return {
-          sale,
-          items: insertedItems,
-        };
-      } catch (error) {
-        // PGlite transaction automatically issues ROLLBACK when callback throws
-        console.error("Sale Transaction Error - Rollback Executed:", error);
-        throw error;
+        if (stockResult.rows.length === 0) {
+          throw new Error(
+            `Product "${item.productId}" not found; stock deduction aborted.`
+          );
+        }
       }
+
+      // 4. Append to sync_queue outbox (same tx — atomicity preserved)
+      const syncPayload = {
+        sale,
+        items: insertedItems,
+        createdAt: new Date().toISOString(),
+      };
+
+      await tx.query(
+        `INSERT INTO sync_queue (entity_type, entity_id, payload, status, attempts)
+         VALUES ($1, $2, $3, 'pending', 0);`,
+        ["sale", sale.id, JSON.stringify(syncPayload)]
+      );
+
+      return { sale, items: insertedItems };
     });
   },
 
   /**
-   * Fetches sales history with item count.
+   * Returns all sales ordered by creation date descending.
    */
   async getSalesHistory(): Promise<SaleRow[]> {
     const db = await getDb();
     const res = await db.query<SaleRow>(`
-      SELECT 
+      SELECT
         id,
-        subtotal::float as subtotal,
-        discount::float as discount,
-        total::float as total,
+        subtotal::float     AS subtotal,
+        discount::float     AS discount,
+        total::float        AS total,
         payment_method,
-        amount_paid::float as amount_paid,
-        change_given::float as change_given,
+        amount_paid::float  AS amount_paid,
+        change_given::float AS change_given,
         status,
         created_at
       FROM sales

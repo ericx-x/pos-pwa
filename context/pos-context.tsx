@@ -65,7 +65,6 @@ interface POSContextType {
 
   // Checkout & Orders History
   completedOrders: Order[];
-  processCheckout: (paymentMethod: PaymentMethod, customerName?: string) => Order;
   processCheckoutAsync: (
     paymentMethod: PaymentMethod,
     customerName?: string,
@@ -338,36 +337,6 @@ function POSInnerProvider({ children }: { children: React.ReactNode }) {
     [cart, subtotal, taxAmount, discountAmount, cartTotal, shift.cashierName, refreshProducts]
   );
 
-  // Sync wrapper for backward compatibility
-  const processCheckout = useCallback(
-    (paymentMethod: PaymentMethod, customerName = "Walk-in Customer") => {
-      const order: Order = {
-        id: `ord-${Date.now()}`,
-        orderNumber: `ORD-${Math.floor(10000 + Math.random() * 90000)}`,
-        items: [...cart],
-        subtotal,
-        taxAmount,
-        discountAmount,
-        total: cartTotal,
-        paymentMethod,
-        status: "completed",
-        cashierName: shift.cashierName,
-        createdAt: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        customerName,
-      };
-
-      processCheckoutAsync(paymentMethod, customerName).catch((err) => {
-        console.error("Checkout transaction error:", err);
-      });
-
-      return order;
-    },
-    [cart, subtotal, taxAmount, discountAmount, cartTotal, shift.cashierName, processCheckoutAsync]
-  );
-
   // Barcode scanner lookup
   const barcodeScanProduct = useCallback(
     (barcode: string): Product | null => {
@@ -433,7 +402,6 @@ function POSInnerProvider({ children }: { children: React.ReactNode }) {
     recallOrder,
     deleteHeldOrder,
     completedOrders,
-    processCheckout,
     processCheckoutAsync,
     shift,
     isOnline,

@@ -24,6 +24,11 @@ export interface SaleWithItems {
  * share the same commit/rollback boundary without routing through
  * `syncQueueRepository` (which opens its own connection). This keeps the
  * atomicity guarantee intact.
+ *
+ * After the transaction commits, the repository explicitly flushes PGlite's
+ * virtual filesystem to its backing store (IndexedDB in the browser). This
+ * makes local durability an explicit postcondition of {@link createSale}
+ * rather than an implicit side effect of the transaction protocol.
  */
 export const salesRepository = {
   /**
@@ -38,14 +43,19 @@ export const salesRepository = {
    * Any failure rolls back the entire transaction, leaving the database in
    * the state it was in before the call.
    *
+   * Once the transaction has committed, the call does not resolve until the
+   * database has been flushed to its backing store. A resolved promise
+   * therefore guarantees the sale is durable across a page reload or crash.
+   *
    * @param saleData - Validated sale header and line-item data.
-   * @returns The persisted sale header and all inserted line items.
-   * @throws If a referenced product is not found or any DB constraint is violated.
+   * @returns The locally persisted sale header and all inserted line items.
+   * @throws If a referenced product is not found, any DB constraint is
+   * violated, or the local filesystem flush fails.
    */
   async createSale(saleData: CreateSaleInput): Promise<SaleWithItems> {
     const db = await getDb();
 
-    return db.transaction(async (tx) => {
+    const saleWithItems = await db.transaction(async (tx) => {
       // 1. Insert sale header
       const saleResult = await tx.query<SaleRow>(
         `INSERT INTO sales (
@@ -136,6 +146,12 @@ export const salesRepository = {
 
       return { sale, items: insertedItems };
     });
+
+    // The transaction has committed; flush the virtual filesystem so the sale
+    // survives a reload or crash before the caller reports success.
+    await db.syncToFs();
+
+    return saleWithItems;
   },
 
   /**

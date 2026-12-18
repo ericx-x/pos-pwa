@@ -1,83 +1,81 @@
 import { getDb } from "../client";
-import { ProductRow, CategoryRow } from "../types";
+import { CASHIER_ID, STORE_ID } from "../constants";
+import type { CategoryRow, ProductRow } from "../types";
 
-/**
- * Snapshot returned by {@link catalogRepository.loadCatalog}.
- * Callers that need both datasets should prefer this over two separate calls.
- */
 export interface CatalogSnapshot {
   products: ProductRow[];
   categories: CategoryRow[];
 }
 
+const PRODUCT_SELECT = `
+  SELECT
+    p.id,
+    p.category_id,
+    p.name,
+    p.description,
+    p.barcode,
+    p.sku,
+    p.is_active,
+    p.created_at,
+    p.updated_at,
+    v.id AS variant_id,
+    v.name AS variant_name,
+    v.barcode AS variant_barcode,
+    v.sku AS variant_sku,
+    v.cost_price::float AS cost_price,
+    pp.price::float AS price,
+    COALESCE(ii.quantity_on_hand, 0)::float AS stock,
+    COALESCE(ii.reorder_point, 10)::float AS reorder_point,
+    c.name AS category_name,
+    c.color AS category_color
+  FROM products p
+  INNER JOIN product_variants v
+    ON v.product_id = p.id
+   AND v.store_id = p.store_id
+   AND v.is_default = TRUE
+   AND v.is_active = TRUE
+  LEFT JOIN LATERAL (
+    SELECT price
+    FROM product_prices
+    WHERE product_variant_id = v.id
+      AND valid_from <= now()
+      AND (valid_to IS NULL OR valid_to > now())
+    ORDER BY valid_from DESC
+    LIMIT 1
+  ) pp ON TRUE
+  LEFT JOIN inventory_items ii
+    ON ii.store_id = p.store_id
+   AND ii.product_variant_id = v.id
+  LEFT JOIN categories c ON c.id = p.category_id
+`;
+
 /**
- * Repository for the **Catalog** aggregate: `categories` and `products`.
- *
- * Products belong to a store catalog and are always queried in the context of
- * their category. All write operations enforce the constraints declared in the
- * operative DDL (`db/init.ts`) and aligned with `db/schema/catalog.sql`.
+ * Repository for the catalog aggregate: products, variants, prices, inventory,
+ * and categories. Implements the canonical schema under db/schema/.
  */
 export const catalogRepository = {
   /**
-   * Fetches all active products joined with their category information.
+   * Loads active products with their default variant, current price, stock,
+   * and category metadata.
    */
   async getAllProducts(): Promise<ProductRow[]> {
     const db = await getDb();
-    const res = await db.query<ProductRow>(`
-      SELECT
-        p.id,
-        p.category_id,
-        p.sku,
-        p.name,
-        p.description,
-        p.price::float AS price,
-        p.cost::float  AS cost,
-        p.stock::float AS stock,
-        p.is_active,
-        p.created_at,
-        p.updated_at,
-        c.name  AS category_name,
-        c.color AS category_color
-      FROM products p
-      LEFT JOIN categories c ON p.category_id = c.id
-      WHERE p.is_active = TRUE
-      ORDER BY p.name ASC;
-    `);
-    return res.rows;
+    const result = await db.query<ProductRow>(
+      `${PRODUCT_SELECT}
+       WHERE p.store_id = $1 AND p.is_active = TRUE
+       ORDER BY p.name ASC;`,
+      [STORE_ID]
+    );
+    return result.rows;
   },
 
   /**
-   * Searches active products by name or SKU, optionally filtered by category.
-   *
-   * @param searchQuery - Case-insensitive substring matched against name and SKU.
-   * @param categoryId  - UUID of the category to restrict results to.
-   *                      Pass `"all"` or omit to search across all categories.
+   * Searches active products by name, SKU, or barcode.
    */
-  async searchProducts(
-    searchQuery?: string,
-    categoryId?: string
-  ): Promise<ProductRow[]> {
+  async searchProducts(searchQuery?: string, categoryId?: string): Promise<ProductRow[]> {
     const db = await getDb();
-    let sql = `
-      SELECT
-        p.id,
-        p.category_id,
-        p.sku,
-        p.name,
-        p.description,
-        p.price::float AS price,
-        p.cost::float  AS cost,
-        p.stock::float AS stock,
-        p.is_active,
-        p.created_at,
-        p.updated_at,
-        c.name  AS category_name,
-        c.color AS category_color
-      FROM products p
-      LEFT JOIN categories c ON p.category_id = c.id
-      WHERE p.is_active = TRUE
-    `;
-    const params: unknown[] = [];
+    const params: unknown[] = [STORE_ID];
+    let sql = `${PRODUCT_SELECT} WHERE p.store_id = $1 AND p.is_active = TRUE`;
 
     if (categoryId && categoryId !== "all") {
       params.push(categoryId);
@@ -86,88 +84,35 @@ export const catalogRepository = {
 
     if (searchQuery && searchQuery.trim() !== "") {
       params.push(`%${searchQuery.trim().toLowerCase()}%`);
-      sql += ` AND (LOWER(p.name) LIKE $${params.length} OR LOWER(p.sku) LIKE $${params.length})`;
+      const ref = `$${params.length}`;
+      sql += ` AND (
+        LOWER(p.name) LIKE ${ref}
+        OR LOWER(COALESCE(v.sku, p.sku, '')) LIKE ${ref}
+        OR LOWER(COALESCE(v.barcode, p.barcode, '')) LIKE ${ref}
+      )`;
     }
 
-    sql += ` ORDER BY p.name ASC;`;
-
-    const res = await db.query<ProductRow>(sql, params);
-    return res.rows;
+    const result = await db.query<ProductRow>(`${sql} ORDER BY p.name ASC;`, params);
+    return result.rows;
   },
 
   /**
-   * Finds a single active product by its exact SKU or UUID.
-   *
-   * @returns The matching product row, or `null` if not found.
-   */
-  async findProductBySku(skuOrId: string): Promise<ProductRow | null> {
-    const db = await getDb();
-    const cleanQuery = skuOrId.trim();
-    const res = await db.query<ProductRow>(
-      `
-      SELECT
-        p.id,
-        p.category_id,
-        p.sku,
-        p.name,
-        p.description,
-        p.price::float AS price,
-        p.cost::float  AS cost,
-        p.stock::float AS stock,
-        p.is_active,
-        p.created_at,
-        p.updated_at,
-        c.name  AS category_name,
-        c.color AS category_color
-      FROM products p
-      LEFT JOIN categories c ON p.category_id = c.id
-      WHERE p.is_active = TRUE
-        AND (p.sku = $1 OR LOWER(p.sku) = LOWER($1) OR p.id::text = $1)
-      LIMIT 1;
-      `,
-      [cleanQuery]
-    );
-    return res.rows[0] ?? null;
-  },
-
-  /**
-   * Fetches all active categories ordered alphabetically.
+   * Loads all active categories for the local store.
    */
   async getAllCategories(): Promise<CategoryRow[]> {
     const db = await getDb();
-    const res = await db.query<CategoryRow>(`
-      SELECT id, name, color, is_active, created_at, updated_at
-      FROM categories
-      WHERE is_active = TRUE
-      ORDER BY name ASC;
-    `);
-    return res.rows;
-  },
-
-  /**
-   * Updates the stock level for a single product.
-   *
-   * Also updates `updated_at` to reflect the change timestamp, consistent
-   * with the `trg_products_updated_at` trigger defined in `automation.sql`.
-   *
-   * @param productId - UUID of the product to update.
-   * @param newStock  - New absolute stock value (must be ≥ 0 per schema CHECK).
-   */
-  async updateStock(productId: string, newStock: number): Promise<void> {
-    const db = await getDb();
-    await db.query(
-      `UPDATE products
-       SET stock = $1, updated_at = CURRENT_TIMESTAMP
-       WHERE id = $2;`,
-      [newStock, productId]
+    const result = await db.query<CategoryRow>(
+      `SELECT id, name, color, is_active, created_at, updated_at
+       FROM categories
+       WHERE store_id = $1 AND is_active = TRUE
+       ORDER BY name ASC;`,
+      [STORE_ID]
     );
+    return result.rows;
   },
 
   /**
-   * Fetches products and categories in a single parallel round-trip.
-   *
-   * Prefer this over calling {@link getAllProducts} and
-   * {@link getAllCategories} separately when both datasets are needed.
+   * Loads products and categories in parallel.
    */
   async loadCatalog(): Promise<CatalogSnapshot> {
     const [products, categories] = await Promise.all([
@@ -175,5 +120,64 @@ export const catalogRepository = {
       catalogRepository.getAllCategories(),
     ]);
     return { products, categories };
+  },
+
+  /**
+   * Sets absolute stock for a default variant and records an auditable
+   * inventory movement in the same transaction.
+   */
+  async updateStock(productId: string, newStock: number): Promise<void> {
+    const db = await getDb();
+
+    await db.transaction(async (tx) => {
+      const targetResult = await tx.query<{
+        variant_id: string;
+        current_stock: number;
+      }>(
+        `SELECT v.id AS variant_id,
+                COALESCE(ii.quantity_on_hand, 0)::float AS current_stock
+         FROM products p
+         INNER JOIN product_variants v
+           ON v.product_id = p.id
+          AND v.store_id = p.store_id
+          AND v.is_default = TRUE
+         LEFT JOIN inventory_items ii
+           ON ii.store_id = p.store_id
+          AND ii.product_variant_id = v.id
+         WHERE p.id = $1 AND p.store_id = $2
+         LIMIT 1;`,
+        [productId, STORE_ID]
+      );
+
+      const target = targetResult.rows[0];
+      if (!target) {
+        throw new Error(`Product "${productId}" was not found in the local catalog.`);
+      }
+
+      const currentStock = Number(target.current_stock);
+      const nextStock = Math.max(0, newStock);
+      const delta = nextStock - currentStock;
+
+      await tx.query(
+        `INSERT INTO inventory_items (
+           store_id, product_variant_id, quantity_on_hand, reorder_point
+         ) VALUES ($1, $2, $3, 10)
+         ON CONFLICT (store_id, product_variant_id)
+         DO UPDATE SET quantity_on_hand = $3;`,
+        [STORE_ID, target.variant_id, nextStock]
+      );
+
+      if (delta !== 0) {
+        await tx.query(
+          `INSERT INTO inventory_movements (
+             store_id, product_variant_id, created_by, reason,
+             quantity_delta, quantity_after, client_movement_id, occurred_at
+           ) VALUES ($1, $2, $3, 'manual_adjustment', $4, $5, gen_random_uuid(), now());`,
+          [STORE_ID, target.variant_id, CASHIER_ID, delta, nextStock]
+        );
+      }
+    });
+
+    await db.syncToFs();
   },
 };

@@ -1,65 +1,77 @@
-/**
- * Data mappers: transforms raw database rows into UI domain types.
- *
- * These functions are the single source of truth for the row → model projection
- * and must be consumed by both React Contexts and any standalone helper that
- * needs the same mapping (e.g. lib/db.ts). Keeping them here, inside the `db`
- * package, maintains the strict data-access ↔ UI separation: the mapping logic
- * belongs to the layer that owns the row types, not to the layer that owns React
- * state.
- */
+import type {
+  CategoryRow,
+  CustomerRow,
+  ProductRow,
+  SaleItemRow,
+  SaleRow,
+  SaleWithItems,
+  ShiftRow,
+} from "./types";
+import type {
+  CartItem,
+  CashierShift,
+  Customer,
+  Order,
+  PaymentMethod,
+  Product,
+  ProductCategory,
+} from "@/types/pos";
 
-import { ProductRow, CategoryRow } from "./types";
-import { Product, ProductCategory } from "@/types/pos";
+const CATEGORY_ICONS: Record<string, string> = {
+  beverages: "Coffee",
+  bakery: "Croissant",
+  meals: "Utensils",
+  snacks: "Cookie",
+};
 
 /**
- * Maps a database {@link ProductRow} to the UI {@link Product} domain model.
+ * Maps a catalog join row from `catalogRepository` to the UI product model.
  */
 export function mapRowToProduct(row: ProductRow): Product {
+  const sku = row.variant_sku || row.sku || "";
+
   return {
     id: row.id,
+    variantId: row.variant_id,
     name: row.name,
-    sku: row.sku,
-    barcode: row.sku,
-    descriptions: row.description || "",
-    price: Number(row.price),
-    cost: Number(row.cost),
+    sku,
+    barcode: row.variant_barcode || row.barcode || sku,
+    description: row.description || "",
+    price: Number(row.price ?? 0),
+    cost: Number(row.cost_price ?? 0),
     categoryId: row.category_id || "all",
     categoryName: row.category_name || "General",
+    categoryColor: row.category_color || "#4F46E5",
     stock: Number(row.stock),
-    lowStockThreshold: 10,
-    color: row.category_color || "#4F46E5",
-    isPopular: Number(row.stock) > 20,
+    lowStockThreshold: Number(row.reorder_point),
     isActive: row.is_active,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    syncedAt: null,
   };
 }
 
 /**
- * Maps a database {@link CategoryRow} to the UI {@link ProductCategory} domain model.
+ * Maps a category row to the UI category model.
  */
 export function mapRowToCategory(row: CategoryRow): ProductCategory {
+  const slug = row.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
   return {
     id: row.id,
     name: row.name,
-    slug: row.name.toLowerCase().replace(/\s+/g, "-"),
-    iconName: "Package",
+    slug,
+    iconName: CATEGORY_ICONS[slug] || "Package",
     color: row.color,
     itemCount: 0,
   };
 }
 
 /**
- * Builds a full category list including the synthetic "All Items" entry.
- *
- * @param categoryRows - Raw category rows from the database.
- * @param totalProductCount - Total number of active products, used as the item count for "All Items".
+ * Builds the category list with the synthetic "All Items" entry first.
  */
 export function buildCategoryList(
   categoryRows: CategoryRow[],
-  totalProductCount: number
+  products: Product[]
 ): ProductCategory[] {
   return [
     {
@@ -68,8 +80,121 @@ export function buildCategoryList(
       slug: "all",
       iconName: "LayoutGrid",
       color: "#3b82f6",
-      itemCount: totalProductCount,
+      itemCount: products.length,
     },
-    ...categoryRows.map(mapRowToCategory),
+    ...categoryRows.map((row) => ({
+      ...mapRowToCategory(row),
+      itemCount: products.filter((product) => product.categoryId === row.id).length,
+    })),
   ];
 }
+
+/**
+ * Maps a database customer row to the UI customer model.
+ */
+export function mapRowToCustomer(row: CustomerRow): Customer {
+  const tier = (row.tier as Customer["tier"]) || "Bronze";
+
+  return {
+    id: row.id,
+    name: row.name,
+    phone: row.phone || "",
+    email: row.email || "",
+    points: Number(row.loyalty_points),
+    totalSpent: Number(row.total_spent),
+    tier,
+  };
+}
+
+/**
+ * Maps the active shift join row to the UI shift model.
+ */
+export function mapRowToShift(row: ShiftRow): CashierShift {
+  return {
+    id: row.id,
+    cashierId: row.cashier_id,
+    cashierName: row.cashier_name,
+    cashierRole: row.cashier_role,
+    openedAt: new Date(row.opened_at).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    startingCash: Number(row.starting_float),
+    totalSales: Number(row.total_sales),
+    orderCount: Number(row.order_count),
+    isOpen: row.is_open,
+  };
+}
+
+/**
+ * Maps the persisted payment enum to the UI payment method.
+ */
+export function mapPaymentMethod(value: string | null | undefined): PaymentMethod {
+  if (value === "cash") return "cash";
+  if (value === "mobile_wallet") return "qr_digital";
+  return "card";
+}
+
+/**
+ * Maps the UI payment method to the canonical database payment enum.
+ */
+export function toDatabasePaymentMethod(method: string): string {
+  if (method === "qr_digital") return "mobile_wallet";
+  return method;
+}
+
+/**
+ * Builds a display order from persisted sale rows.
+ */
+export function mapSaleWithItemsToOrder(record: SaleWithItems): Order {
+  const { sale, items } = record;
+  const paymentMethod = mapPaymentMethod(record.paymentMethod);
+  const saleItems: CartItem[] = items.map((item) => ({
+    id: item.id,
+    quantity: Number(item.quantity),
+    unitPrice: Number(item.unit_price_snapshot),
+    discountPercent: 0,
+    product: {
+      id: item.product_id,
+      variantId: item.product_variant_id,
+      name: item.item_name_snapshot,
+      sku: item.item_name_snapshot,
+      barcode: "",
+      description: "",
+      price: Number(item.unit_price_snapshot),
+      cost: 0,
+      categoryId: "all",
+      categoryName: "General",
+      categoryColor: "#4F46E5",
+      stock: 0,
+      lowStockThreshold: 0,
+      isActive: true,
+      createdAt: sale.created_at,
+      updatedAt: sale.created_at,
+    },
+  }));
+
+  return {
+    id: sale.id,
+    orderNumber: sale.sale_number
+      ? `ORD-${String(sale.sale_number).padStart(6, "0")}`
+      : `ORD-${sale.id.slice(0, 6).toUpperCase()}`,
+    items: saleItems,
+    subtotal: Number(sale.subtotal),
+    taxAmount: Number(sale.tax_total),
+    discountAmount: Number(sale.discount_total),
+    total: Number(sale.total),
+    paymentMethod,
+    status: sale.status as Order["status"],
+    cashierName: sale.cashier_name,
+    createdAt: sale.completed_at
+      ? new Date(sale.completed_at).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "",
+    customerName: sale.customer_name || undefined,
+  };
+}
+
+export type { SaleRow, SaleItemRow };

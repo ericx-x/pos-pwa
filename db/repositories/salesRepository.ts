@@ -1,178 +1,281 @@
 import { getDb } from "../client";
-import { CreateSaleInput, SaleRow, SaleItemRow } from "../types";
+import {
+  CASHIER_ID,
+  DEVICE_ID,
+  STORE_CURRENCY,
+  STORE_ID,
+  TAX_RATE_ID,
+  TAX_RATE_PERCENT,
+} from "../constants";
+import { toDatabasePaymentMethod } from "../mappers";
+import type {
+  CreateSaleInput,
+  SaleItemRow,
+  SaleRow,
+  SaleWithItems,
+} from "../types";
 
-/**
- * A completed sale header with its line items, as returned by
- * {@link salesRepository.createSale}.
- */
-export interface SaleWithItems {
-  sale: SaleRow;
-  items: SaleItemRow[];
+interface IngestResultRow {
+  sale_id: string;
+  was_created: boolean;
 }
 
 /**
- * Repository for the **Sales** aggregate: `sales` and `sale_items`.
- *
- * The sales aggregate is the central transactional boundary of the POS.
- * Every checkout atomically writes the sale header, its line items, deducts
- * product stock, and appends an event to the `sync_queue` outbox — all
- * inside a single PGlite transaction, matching the behaviour of the
- * `ingest_offline_sale` / `complete_offline_sale` stored procedures in the
- * full schema (`db/schema/procedures/core.sql`).
- *
- * Sync-queue writes are performed within the same transaction object so they
- * share the same commit/rollback boundary without routing through
- * `syncQueueRepository` (which opens its own connection). This keeps the
- * atomicity guarantee intact.
- *
- * After the transaction commits, the repository explicitly flushes PGlite's
- * virtual filesystem to its backing store (IndexedDB in the browser). This
- * makes local durability an explicit postcondition of {@link createSale}
- * rather than an implicit side effect of the transaction protocol.
+ * Repository for the sales aggregate. Sales are written through the canonical
+ * `ingest_offline_sale` database function, which inserts the sale, items,
+ * taxes, payment, deducts inventory, allocates a receipt number, and enqueues
+ * outbox events atomically.
  */
 export const salesRepository = {
   /**
-   * Creates a new sale inside an atomic SQL transaction.
-   *
-   * Steps executed within a single `BEGIN … COMMIT` block:
-   *  1. Insert the sale header into `sales`.
-   *  2. Insert each line into `sale_items`.
-   *  3. Deduct the sold quantity from `products.stock`.
-   *  4. Append the full sale payload to `sync_queue` with `status = 'pending'`.
-   *
-   * Any failure rolls back the entire transaction, leaving the database in
-   * the state it was in before the call.
-   *
-   * Once the transaction has committed, the call does not resolve until the
-   * database has been flushed to its backing store. A resolved promise
-   * therefore guarantees the sale is durable across a page reload or crash.
-   *
-   * @param saleData - Validated sale header and line-item data.
-   * @returns The locally persisted sale header and all inserted line items.
-   * @throws If a referenced product is not found, any DB constraint is
-   * violated, or the local filesystem flush fails.
+   * Persists a completed sale inside a single transaction and flushes PGlite
+   * to IndexedDB before resolving.
    */
   async createSale(saleData: CreateSaleInput): Promise<SaleWithItems> {
     const db = await getDb();
+    const now = new Date().toISOString();
+    const clientSaleId = crypto.randomUUID();
 
-    const saleWithItems = await db.transaction(async (tx) => {
-      // 1. Insert sale header
-      const saleResult = await tx.query<SaleRow>(
-        `INSERT INTO sales (
-           subtotal, discount, total,
-           payment_method, amount_paid, change_given, status
-         ) VALUES ($1, $2, $3, $4, $5, $6, 'completed')
-         RETURNING
-           id,
-           subtotal::float      AS subtotal,
-           discount::float      AS discount,
-           total::float         AS total,
-           payment_method,
-           amount_paid::float   AS amount_paid,
-           change_given::float  AS change_given,
-           status,
-           created_at;`,
+    const payload = {
+      items: saleData.items.map((item) => ({
+        product_id: item.productId,
+        product_variant_id: item.variantId,
+        client_sale_item_id: crypto.randomUUID(),
+        item_name_snapshot: item.productName,
+        variant_name_snapshot: "Default",
+        quantity: item.quantity,
+        unit_price_snapshot: item.unitPrice,
+        cost_price_snapshot: item.costPrice,
+        discount_amount: item.discountAmount,
+        tax_amount: item.taxAmount,
+        line_total: item.lineTotal,
+        taxes: item.taxAmount > 0
+          ? [
+              {
+                tax_rate_id: TAX_RATE_ID,
+                tax_name_snapshot: "Sales Tax",
+                rate_percent_snapshot: TAX_RATE_PERCENT,
+                is_inclusive_snapshot: false,
+                tax_amount: item.taxAmount,
+              },
+            ]
+          : [],
+      })),
+      discounts: [],
+      payments: [
+        {
+          client_payment_id: crypto.randomUUID(),
+          payment_method: toDatabasePaymentMethod(saleData.paymentMethod),
+          status: "captured",
+          amount: saleData.total,
+          tendered_amount: saleData.amountPaid,
+          currency_code: STORE_CURRENCY,
+          processed_at: now,
+          client_created_at: now,
+        },
+      ],
+    };
+
+    const saleId = await db.transaction(async (tx) => {
+      const result = await tx.query<IngestResultRow>(
+        `SELECT * FROM ingest_offline_sale(
+           $1, $2, $3, $4, $5, $6,
+           $7, $8, $9, $10, $11, $12::jsonb
+         );`,
         [
+          STORE_ID,
+          DEVICE_ID,
+          clientSaleId,
+          CASHIER_ID,
+          STORE_CURRENCY,
+          now,
           saleData.subtotal,
           saleData.discount,
+          saleData.tax,
           saleData.total,
-          saleData.paymentMethod,
           saleData.amountPaid,
-          saleData.changeGiven,
+          JSON.stringify(payload),
         ]
       );
 
-      const sale = saleResult.rows[0];
-      if (!sale) {
-        throw new Error("Failed to insert sale header into the database.");
+      const row = result.rows[0];
+      if (!row) {
+        throw new Error("The sale transaction did not return a sale identifier.");
       }
-
-      const insertedItems: SaleItemRow[] = [];
-
-      for (const item of saleData.items) {
-        // 2. Insert line item
-        const itemResult = await tx.query<SaleItemRow>(
-          `INSERT INTO sale_items (
-             sale_id, product_id, product_name,
-             quantity, unit_price, subtotal
-           ) VALUES ($1, $2, $3, $4, $5, $6)
-           RETURNING
-             id,
-             sale_id,
-             product_id,
-             product_name,
-             quantity::float    AS quantity,
-             unit_price::float  AS unit_price,
-             subtotal::float    AS subtotal;`,
-          [
-            sale.id,
-            item.productId,
-            item.productName,
-            item.quantity,
-            item.unitPrice,
-            item.subtotal,
-          ]
-        );
-        insertedItems.push(itemResult.rows[0]);
-
-        // 3. Deduct stock — fails if product_id does not exist
-        const stockResult = await tx.query(
-          `UPDATE products
-           SET stock = stock - $1, updated_at = CURRENT_TIMESTAMP
-           WHERE id = $2
-           RETURNING stock;`,
-          [item.quantity, item.productId]
-        );
-
-        if (stockResult.rows.length === 0) {
-          throw new Error(
-            `Product "${item.productId}" not found; stock deduction aborted.`
-          );
-        }
-      }
-
-      // 4. Append to sync_queue outbox (same tx — atomicity preserved)
-      const syncPayload = {
-        sale,
-        items: insertedItems,
-        createdAt: new Date().toISOString(),
-      };
-
-      await tx.query(
-        `INSERT INTO sync_queue (entity_type, entity_id, payload, status, attempts)
-         VALUES ($1, $2, $3, 'pending', 0);`,
-        ["sale", sale.id, JSON.stringify(syncPayload)]
-      );
-
-      return { sale, items: insertedItems };
+      return row.sale_id;
     });
 
-    // The transaction has committed; flush the virtual filesystem so the sale
-    // survives a reload or crash before the caller reports success.
     await db.syncToFs();
 
-    return saleWithItems;
+    const created = await salesRepository.getSaleWithItems(saleId);
+    if (!created) {
+      throw new Error("The completed sale could not be reloaded from local storage.");
+    }
+    return created;
   },
 
   /**
-   * Returns all sales ordered by creation date descending.
+   * Loads one sale with its line items and primary payment method.
    */
-  async getSalesHistory(): Promise<SaleRow[]> {
+  async getSaleWithItems(saleId: string): Promise<SaleWithItems | null> {
     const db = await getDb();
-    const res = await db.query<SaleRow>(`
-      SELECT
-        id,
-        subtotal::float     AS subtotal,
-        discount::float     AS discount,
-        total::float        AS total,
-        payment_method,
-        amount_paid::float  AS amount_paid,
-        change_given::float AS change_given,
-        status,
-        created_at
-      FROM sales
-      ORDER BY created_at DESC;
-    `);
-    return res.rows;
+    const saleResult = await db.query<SaleRow>(
+      `SELECT
+         s.id,
+         s.sale_number,
+         s.status,
+         s.subtotal::float AS subtotal,
+         s.discount_total::float AS discount_total,
+         s.tax_total::float AS tax_total,
+         s.total::float AS total,
+         s.amount_paid::float AS amount_paid,
+         s.change_due::float AS change_due,
+         s.currency_code,
+         s.customer_name,
+         u.full_name AS cashier_name,
+         s.completed_at,
+         s.created_at
+       FROM sales s
+       INNER JOIN users u ON u.id = s.cashier_id
+       WHERE s.id = $1 AND s.store_id = $2
+       LIMIT 1;`,
+      [saleId, STORE_ID]
+    );
+
+    const sale = saleResult.rows[0];
+    if (!sale) return null;
+
+    const [items, payment] = await Promise.all([
+      db.query<SaleItemRow>(
+        `SELECT
+           si.id,
+           si.sale_id,
+           si.product_id,
+           si.product_variant_id,
+           si.item_name_snapshot,
+           si.quantity::float AS quantity,
+           si.unit_price_snapshot::float AS unit_price_snapshot,
+           si.discount_amount::float AS discount_amount,
+           si.tax_amount::float AS tax_amount,
+           si.line_total::float AS line_total
+         FROM sale_items si
+         WHERE si.sale_id = $1 AND si.store_id = $2
+         ORDER BY si.created_at ASC;`,
+        [sale.id, STORE_ID]
+      ),
+      db.query<{ payment_method: string }>(
+        `SELECT payment_method
+         FROM sale_payments
+         WHERE sale_id = $1 AND store_id = $2
+         ORDER BY created_at ASC
+         LIMIT 1;`,
+        [sale.id, STORE_ID]
+      ),
+    ]);
+
+    return {
+      sale,
+      items: items.rows,
+      paymentMethod: payment.rows[0]?.payment_method || "cash",
+    };
+  },
+
+  /**
+   * Returns completed sales with their line items, newest first.
+   */
+  async getSalesWithItems(): Promise<SaleWithItems[]> {
+    const db = await getDb();
+    const salesResult = await db.query<SaleRow>(
+      `SELECT
+         s.id,
+         s.sale_number,
+         s.status,
+         s.subtotal::float AS subtotal,
+         s.discount_total::float AS discount_total,
+         s.tax_total::float AS tax_total,
+         s.total::float AS total,
+         s.amount_paid::float AS amount_paid,
+         s.change_due::float AS change_due,
+         s.currency_code,
+         s.customer_name,
+         u.full_name AS cashier_name,
+         s.completed_at,
+         s.created_at
+       FROM sales s
+       INNER JOIN users u ON u.id = s.cashier_id
+       WHERE s.store_id = $1 AND s.status = 'completed'
+       ORDER BY s.completed_at DESC NULLS LAST, s.created_at DESC;`,
+      [STORE_ID]
+    );
+
+    const sales = salesResult.rows;
+    if (sales.length === 0) return [];
+
+    const [itemsResult, paymentsResult] = await Promise.all([
+      db.query<SaleItemRow>(
+        `SELECT
+           si.id,
+           si.sale_id,
+           si.product_id,
+           si.product_variant_id,
+           si.item_name_snapshot,
+           si.quantity::float AS quantity,
+           si.unit_price_snapshot::float AS unit_price_snapshot,
+           si.discount_amount::float AS discount_amount,
+           si.tax_amount::float AS tax_amount,
+           si.line_total::float AS line_total
+         FROM sale_items si
+         WHERE si.store_id = $1
+         ORDER BY si.created_at ASC;`,
+        [STORE_ID]
+      ),
+      db.query<{ sale_id: string; payment_method: string }>(
+        `SELECT sale_id, payment_method
+         FROM sale_payments
+         WHERE store_id = $1
+         ORDER BY created_at ASC;`,
+        [STORE_ID]
+      ),
+    ]);
+
+    const itemsBySale = new Map<string, SaleItemRow[]>();
+    for (const item of itemsResult.rows) {
+      const list = itemsBySale.get(item.sale_id) || [];
+      list.push(item);
+      itemsBySale.set(item.sale_id, list);
+    }
+
+    const paymentBySale = new Map<string, string>();
+    for (const payment of paymentsResult.rows) {
+      if (!paymentBySale.has(payment.sale_id)) {
+        paymentBySale.set(payment.sale_id, payment.payment_method);
+      }
+    }
+
+    return sales.map((sale) => ({
+      sale,
+      items: itemsBySale.get(sale.id) || [],
+      paymentMethod: paymentBySale.get(sale.id) || "cash",
+    }));
+  },
+
+  /**
+   * Returns aggregate collected amounts by payment method for completed sales.
+   */
+  async getPaymentTotals(): Promise<Record<string, number>> {
+    const db = await getDb();
+    const result = await db.query<{ payment_method: string; total: number }>(
+      `SELECT sp.payment_method, COALESCE(SUM(sp.amount), 0)::float AS total
+       FROM sale_payments sp
+       INNER JOIN sales s ON s.id = sp.sale_id
+       WHERE sp.store_id = $1 AND s.status = 'completed'
+       GROUP BY sp.payment_method;`,
+      [STORE_ID]
+    );
+
+    return result.rows.reduce<Record<string, number>>((totals, row) => {
+      totals[row.payment_method] = Number(row.total);
+      return totals;
+    }, {});
   },
 };

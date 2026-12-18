@@ -20,7 +20,7 @@ import { uuid_ossp } from "@electric-sql/pglite/contrib/uuid_ossp";
 worker({
   async init(options) {
     const dataDir =
-      typeof indexedDB !== "undefined" ? "idb://pos-pwa-db" : undefined;
+      typeof indexedDB !== "undefined" ? "idb://nocte-pos-v2" : undefined;
     const instance = new PGlite(dataDir, {
       ...options,
       // Extension objects cannot be cloned across the worker boundary, so

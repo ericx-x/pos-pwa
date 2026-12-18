@@ -64,8 +64,11 @@ export async function getDb(): Promise<PGlite> {
 }
 
 /**
- * Resets cached promise state safely.
+ * Drops a failed initialization attempt so the UI can retry cleanly.
  */
-export function resetDbCache(): void {
-  // Keep active PGLite instance alive to avoid WebAssembly re-initialization overhead
+export function resetDbConnection(): void {
+  dbInstance = null;
+  dbInitPromise = null;
 }
+
+

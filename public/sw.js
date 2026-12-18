@@ -10,13 +10,21 @@
  * HTML and JavaScript chunks, keeping this worker dependency-free.
  */
 
-const CACHE_VERSION = "1";
+const CACHE_VERSION = "2";
 const CACHE_PREFIX = "nocte-pos-";
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${CACHE_VERSION}`;
 const ASSET_CACHE = `${CACHE_PREFIX}assets-${CACHE_VERSION}`;
 
 const APP_SHELL_URL = "/";
-const CORE_ASSETS = [APP_SHELL_URL, "/manifest.json", "/pos-icon.svg"];
+const APP_ROUTES = [
+  APP_SHELL_URL,
+  "/inventory",
+  "/orders",
+  "/customers",
+  "/analytics",
+  "/settings",
+];
+const CORE_ASSETS = [...APP_ROUTES, "/manifest.json", "/pos-icon.svg"];
 const STATIC_PATH_PREFIX = "/_next/static/";
 
 const CACHEABLE_EXTENSIONS = new Set([
@@ -242,14 +250,13 @@ async function cacheFirst(request) {
 async function handleNavigation(request) {
   const shellCache = await caches.open(SHELL_CACHE);
 
+  const pathname = toPathname(request.url);
+
   try {
     const response = await fetch(request);
-    if (
-      response.status === 200 &&
-      toPathname(request.url) === APP_SHELL_URL
-    ) {
+    if (response.status === 200 && APP_ROUTES.includes(pathname)) {
       try {
-        await shellCache.put(APP_SHELL_URL, response.clone());
+        await shellCache.put(pathname, response.clone());
       } catch {
         // A cache write failure must not break the live navigation response.
       }
@@ -257,6 +264,13 @@ async function handleNavigation(request) {
 
     return response;
   } catch (error) {
+    const cachedRoute = APP_ROUTES.includes(pathname)
+      ? await shellCache.match(pathname)
+      : undefined;
+    if (cachedRoute) {
+      return cachedRoute;
+    }
+
     const cachedShell = await shellCache.match(APP_SHELL_URL);
     if (cachedShell) {
       return cachedShell;

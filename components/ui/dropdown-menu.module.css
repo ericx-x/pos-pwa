@@ -1,0 +1,92 @@
+.content,
+.sub-content {
+  z-index: 50;
+  min-width: 10rem;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: var(--surface);
+  color: var(--popover-foreground);
+  padding: 0.5rem;
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border-subtle);
+  animation: menu-in 150ms ease-out;
+}
+
+.sub-content {
+  min-width: 8rem;
+}
+
+.item,
+.sub-trigger,
+.checkbox-item,
+.radio-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  text-align: left;
+  outline: none;
+  transition: background-color var(--transition-fast);
+}
+
+.item:focus,
+.sub-trigger:focus,
+.sub-trigger[data-state="open"],
+.checkbox-item:focus,
+.radio-item:focus {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.item[data-disabled],
+.checkbox-item[data-disabled],
+.radio-item[data-disabled] {
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+.inset {
+  padding-left: 2rem;
+}
+
+.sub-trigger-chevron {
+  margin-left: auto;
+}
+
+.indicator {
+  position: absolute;
+  left: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.label {
+  padding: 0.375rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.separator {
+  height: 1px;
+  margin: 0.25rem 0;
+  background: var(--border);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

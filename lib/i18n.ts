@@ -179,6 +179,10 @@ export const translations = {
       synced: "All transactions synchronized (Offline Cache Valid)",
       sync_btn: "Sync Catalog & Orders Now",
       syncing_btn: "Syncing...",
+      outbox_events: "Outbox Events:",
+      refresh_sync: "Refresh Outbox Status",
+      refreshing: "Refreshing...",
+      pending_events: "Pending sync",
       hardware_title: "Hardware & POS Peripherals",
       hardware_subtitle: "Receipt printer, barcode reader, and cash drawer",
       printer: "ESC/POS Thermal Printer",
@@ -391,6 +395,10 @@ export const translations = {
       synced: "Todas las transacciones sincronizadas (Caché offline válida)",
       sync_btn: "Sincronizar catálogo y pedidos",
       syncing_btn: "Sincronizando...",
+      outbox_events: "Eventos en cola:",
+      refresh_sync: "Actualizar estado de la cola",
+      refreshing: "Actualizando...",
+      pending_events: "Pendientes por sincronizar",
       hardware_title: "Hardware y periféricos POS",
       hardware_subtitle: "Impresora de recibos, lector de barras y cajón",
       printer: "Impresora térmica ESC/POS",
@@ -431,4 +439,8 @@ export const translations = {
   },
 } as const;
 
-export type TranslationKeys = typeof translations["en"];
+type WidenStrings<T> = {
+  readonly [K in keyof T]: T[K] extends string ? string : WidenStrings<T[K]>;
+};
+
+export type TranslationKeys = WidenStrings<typeof translations["en"]>;

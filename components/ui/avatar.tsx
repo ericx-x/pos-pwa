@@ -1,6 +1,7 @@
 import * as React from "react";
 import * as AvatarPrimitive from "@radix-ui/react-avatar";
-import { cn } from "@/lib/utils";
+import { cx } from "@/lib/utils";
+import styles from "./avatar.module.css";
 
 const Avatar = React.forwardRef<
   React.ComponentRef<typeof AvatarPrimitive.Root>,
@@ -8,10 +9,7 @@ const Avatar = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AvatarPrimitive.Root
     ref={ref}
-    className={cn(
-      "relative flex h-10 w-10 shrink-0 overflow-hidden rounded-[50%] transition-all duration-200 ease-in border border-border shadow-xs",
-      className
-    )}
+    className={cx(styles["root"], className)}
     {...props}
   />
 ));
@@ -23,7 +21,7 @@ const AvatarImage = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AvatarPrimitive.Image
     ref={ref}
-    className={cn("aspect-square h-full w-full object-cover", className)}
+    className={cx(styles["image"], className)}
     {...props}
   />
 ));
@@ -35,10 +33,7 @@ const AvatarFallback = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AvatarPrimitive.Fallback
     ref={ref}
-    className={cn(
-      "flex h-full w-full items-center justify-center rounded-[50%] bg-muted font-medium text-xs text-muted-foreground",
-      className
-    )}
+    className={cx(styles["fallback"], className)}
     {...props}
   />
 ));

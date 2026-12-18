@@ -1,27 +1,23 @@
-import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
-
 /**
- * Combines multiple class names with Tailwind merge support.
- * Ensures clean precedence and avoids class duplication.
- *
- * @param inputs - List of class names, conditionals, or class objects
- * @returns Optimized merged className string
+ * Joins truthy class names without any utility-framework merge logic.
  */
-export function cn(...inputs: ClassValue[]): string {
-  return twMerge(clsx(inputs));
+export function cx(...classes: Array<string | false | null | undefined>): string {
+  return classes.filter(Boolean).join(" ");
 }
 
 /**
- * Formats a numeric price to currency string format.
- *
- * @param amount - Number to format
- * @param currency - Currency code (default: USD)
- * @returns Formatted currency string
+ * Formats a numeric amount as currency.
  */
-export function formatCurrency(amount: number, currency: string = "USD"): string {
+export function formatCurrency(amount: number, currency = "USD"): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
-    currency: currency,
+    currency,
   }).format(amount);
+}
+
+/**
+ * Formats an error value into a safe user-facing message.
+ */
+export function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
 }

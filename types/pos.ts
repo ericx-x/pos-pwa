@@ -1,17 +1,9 @@
 /**
- * Type definitions for the POS (Point of Sale) PWA MVP.
- * All interfaces and types are strictly typed for clean maintainability.
+ * Domain types consumed by the UI and feature hooks.
+ * Database row types live in db/types.ts and are mapped by db/mappers.ts.
  */
 
-export type POSView =
-  | "pos"
-  | "inventory"
-  | "orders"
-  | "customers"
-  | "analytics"
-  | "settings";
-
-export type PaymentMethod = "cash" | "card" | "qr_digital" | "split";
+export type PaymentMethod = "cash" | "card" | "qr_digital";
 
 export type OrderStatus = "completed" | "held" | "refunded" | "cancelled";
 
@@ -26,23 +18,21 @@ export interface ProductCategory {
 
 export interface Product {
   id: string;
+  variantId: string;
   name: string;
   sku: string;
   barcode: string;
-  descriptions?: string;
+  description: string;
   price: number;
-  cost?: number;
+  cost: number;
   categoryId: string;
   categoryName: string;
+  categoryColor: string;
   stock: number;
   lowStockThreshold: number;
-  imageUrl?: string;
-  color?: string;
-  isPopular?: boolean;
-  isActive?: boolean;
-  createdAt?: string;
-  updatedAt?: string;
-  syncedAt?: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface CartItem {
@@ -50,8 +40,7 @@ export interface CartItem {
   product: Product;
   quantity: number;
   unitPrice: number;
-  discountPercent?: number;
-  notes?: string;
+  discountPercent: number;
 }
 
 export interface Order {
@@ -69,6 +58,18 @@ export interface Order {
   customerName?: string;
 }
 
+export interface HeldOrder {
+  id: string;
+  orderNumber: string;
+  items: CartItem[];
+  subtotal: number;
+  taxAmount: number;
+  discountAmount: number;
+  total: number;
+  customerName: string;
+  createdAt: string;
+}
+
 export interface CashierShift {
   id: string;
   cashierId: string;
@@ -81,11 +82,20 @@ export interface CashierShift {
   isOpen: boolean;
 }
 
-export interface NavItem {
-  id: POSView;
-  label: string;
-  icon: string;
-  badge?: string | number;
-  badgeVariant?: "default" | "destructive" | "warning" | "success";
-  description?: string;
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  points: number;
+  totalSpent: number;
+  tier: "Gold" | "Silver" | "Bronze";
 }
+
+export type NavIcon =
+  | "ShoppingCart"
+  | "Package"
+  | "Receipt"
+  | "Users"
+  | "BarChart3"
+  | "Settings";

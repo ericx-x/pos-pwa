@@ -4,6 +4,11 @@
   "private": true,
   "scripts": {
     "db:generate-schema": "node scripts/generate-schema.mjs",
+    "db:generate-supabase": "node scripts/generate-supabase.mjs",
+    "supabase:start": "supabase start",
+    "supabase:stop": "supabase stop",
+    "supabase:status": "supabase status",
+    "supabase:reset": "supabase db reset",
     "predev": "npm run db:generate-schema",
     "dev": "next dev",
     "prebuild": "npm run db:generate-schema",
@@ -31,6 +36,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.3.3",
+    "supabase": "^3.8.0",
     "typescript": "^5"
   }
 }

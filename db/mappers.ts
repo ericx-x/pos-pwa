@@ -1,20 +1,24 @@
 import type {
   CategoryRow,
   CustomerRow,
+  InventoryMovementRow,
   ProductRow,
   SaleItemRow,
   SaleRow,
   SaleWithItems,
   ShiftRow,
+  TaxRateRow,
 } from "./types";
 import type {
   CartItem,
   CashierShift,
   Customer,
+  InventoryMovement,
   Order,
   PaymentMethod,
   Product,
   ProductCategory,
+  TaxRateOption,
 } from "@/types/pos";
 
 const CATEGORY_ICONS: Record<string, string> = {
@@ -47,6 +51,42 @@ export function mapRowToProduct(row: ProductRow): Product {
     isActive: row.is_active,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    taxRateId: row.tax_rate_id,
+    taxRateName: row.tax_rate_name || "No tax",
+    taxRatePercent: Number(row.tax_rate_percent ?? 0),
+    taxIsInclusive: Boolean(row.tax_is_inclusive),
+  };
+}
+
+/**
+ * Maps a tax rate row to the UI tax option model.
+ */
+export function mapRowToTaxRate(row: TaxRateRow): TaxRateOption {
+  return {
+    id: row.id,
+    name: row.name,
+    ratePercent: Number(row.rate_percent),
+    isInclusive: Boolean(row.is_inclusive),
+  };
+}
+
+/**
+ * Maps an inventory ledger row to the UI movement model.
+ */
+export function mapRowToInventoryMovement(
+  row: InventoryMovementRow
+): InventoryMovement {
+  return {
+    id: row.id,
+    variantId: row.product_variant_id,
+    reason: row.reason,
+    quantityDelta: Number(row.quantity_delta),
+    quantityAfter: Number(row.quantity_after),
+    unitCost: row.unit_cost === null ? null : Number(row.unit_cost),
+    notes: row.notes || "",
+    occurredAt: row.occurred_at,
+    saleId: row.sale_id,
+    createdByName: row.created_by_name || "",
   };
 }
 
@@ -171,6 +211,10 @@ export function mapSaleWithItemsToOrder(record: SaleWithItems): Order {
       isActive: true,
       createdAt: sale.created_at,
       updatedAt: sale.created_at,
+      taxRateId: null,
+      taxRateName: "",
+      taxRatePercent: 0,
+      taxIsInclusive: false,
     },
   }));
 

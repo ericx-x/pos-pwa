@@ -36,8 +36,10 @@ export function useCheckout() {
         throw new Error("Tendered amount is less than the total due.");
       }
 
+      let exclusiveTax = 0;
       const items = cart.items.map((item) => {
         const line = calculateLineTotals(item);
+        exclusiveTax += line.exclusiveTaxAmount;
         return {
           productId: item.product.id,
           variantId: item.product.variantId,
@@ -48,13 +50,17 @@ export function useCheckout() {
           discountAmount: line.discountAmount,
           taxAmount: line.taxAmount,
           lineTotal: line.lineTotal,
+          taxRateId: item.product.taxRateId,
+          taxRateName: item.product.taxRateName,
+          taxRatePercent: item.product.taxRatePercent,
+          taxIsInclusive: item.product.taxIsInclusive,
         };
       });
 
       const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
       const discount = items.reduce((sum, item) => sum + item.discountAmount, 0);
       const tax = items.reduce((sum, item) => sum + item.taxAmount, 0);
-      const total = subtotal - discount + tax;
+      const total = subtotal - discount + exclusiveTax;
 
       setIsProcessing(true);
       setError(null);

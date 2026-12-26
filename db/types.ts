@@ -22,6 +22,10 @@ export interface ProductRow {
   reorder_point: number;
   category_name: string | null;
   category_color: string | null;
+  tax_rate_id: string | null;
+  tax_rate_name: string | null;
+  tax_rate_percent: number | null;
+  tax_is_inclusive: boolean | null;
 }
 
 export interface CategoryRow {
@@ -31,6 +35,67 @@ export interface CategoryRow {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface TaxRateRow {
+  id: string;
+  name: string;
+  rate_percent: number;
+  is_inclusive: boolean;
+}
+
+export interface ProductInput {
+  categoryId: string | null;
+  name: string;
+  description?: string;
+  sku?: string;
+  barcode?: string;
+  price: number;
+  costPrice: number;
+  taxRateId: string | null;
+  reorderPoint: number;
+}
+
+export interface CreateProductInput extends ProductInput {
+  initialStock: number;
+}
+
+export interface CategoryInput {
+  name: string;
+  color: string;
+}
+
+export type InventoryReason =
+  | "sale"
+  | "sale_return"
+  | "purchase_receive"
+  | "manual_adjustment"
+  | "shrinkage"
+  | "stock_count"
+  | "transfer"
+  | "initial_stock"
+  | "return_to_supplier"
+  | "damage";
+
+export interface AdjustStockInput {
+  productId: string;
+  delta: number;
+  reason: InventoryReason;
+  notes?: string;
+  unitCost?: number;
+}
+
+export interface InventoryMovementRow {
+  id: string;
+  product_variant_id: string;
+  reason: InventoryReason;
+  quantity_delta: number;
+  quantity_after: number;
+  unit_cost: number | null;
+  notes: string | null;
+  occurred_at: string;
+  sale_id: string | null;
+  created_by_name: string | null;
 }
 
 export interface CustomerRow {
@@ -122,6 +187,10 @@ export interface CreateSaleItemInput {
   discountAmount: number;
   taxAmount: number;
   lineTotal: number;
+  taxRateId: string | null;
+  taxRateName: string;
+  taxRatePercent: number;
+  taxIsInclusive: boolean;
 }
 
 export interface CreateSaleInput {

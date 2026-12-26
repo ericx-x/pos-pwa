@@ -33,6 +33,30 @@ export interface Product {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+  taxRateId: string | null;
+  taxRateName: string;
+  taxRatePercent: number;
+  taxIsInclusive: boolean;
+}
+
+export interface TaxRateOption {
+  id: string;
+  name: string;
+  ratePercent: number;
+  isInclusive: boolean;
+}
+
+export interface InventoryMovement {
+  id: string;
+  variantId: string;
+  reason: string;
+  quantityDelta: number;
+  quantityAfter: number;
+  unitCost: number | null;
+  notes: string;
+  occurredAt: string;
+  saleId: string | null;
+  createdByName: string;
 }
 
 export interface CartItem {

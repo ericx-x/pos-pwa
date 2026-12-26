@@ -4,8 +4,6 @@ import {
   DEVICE_ID,
   STORE_CURRENCY,
   STORE_ID,
-  TAX_RATE_ID,
-  TAX_RATE_PERCENT,
 } from "../constants";
 import { toDatabasePaymentMethod } from "../mappers";
 import type {
@@ -49,13 +47,13 @@ export const salesRepository = {
         discount_amount: item.discountAmount,
         tax_amount: item.taxAmount,
         line_total: item.lineTotal,
-        taxes: item.taxAmount > 0
+        taxes: item.taxRateId
           ? [
               {
-                tax_rate_id: TAX_RATE_ID,
-                tax_name_snapshot: "Sales Tax",
-                rate_percent_snapshot: TAX_RATE_PERCENT,
-                is_inclusive_snapshot: false,
+                tax_rate_id: item.taxRateId,
+                tax_name_snapshot: item.taxRateName || "Sales Tax",
+                rate_percent_snapshot: item.taxRatePercent,
+                is_inclusive_snapshot: item.taxIsInclusive,
                 tax_amount: item.taxAmount,
               },
             ]

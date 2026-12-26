@@ -1,26 +1,48 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Package, Plus, Minus, AlertTriangle, CheckCircle } from "lucide-react";
+import {
+  Package,
+  PackagePlus,
+  Folder,
+  Pencil,
+  SlidersHorizontal,
+  History,
+  AlertTriangle,
+  CheckCircle,
+} from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { cx, formatCurrency, getErrorMessage } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { cx, formatCurrency } from "@/lib/utils";
 import { useCatalog } from "@/features/catalog/hooks/useCatalog";
+import { ProductFormDialog } from "@/features/catalog/components/ProductFormDialog";
+import { CategoryManagerDialog } from "@/features/catalog/components/CategoryManagerDialog";
 import { useLocale } from "@/features/locale/LocaleProvider";
 import { ViewShell } from "@/features/shared/components/ViewShell";
+import type { Product } from "@/types/pos";
+import { StockAdjustmentDialog } from "./StockAdjustmentDialog";
+import { MovementHistoryDialog } from "./MovementHistoryDialog";
 import styles from "./inventory-view.module.css";
 
 /**
- * Inventory screen bound to the local catalog with search filtering and
- * optimistic stock adjustments persisted through the catalog repository.
+ * Inventory workspace for product and category management, audited stock
+ * adjustments, and movement history backed by the local PGlite catalog.
  */
 export function InventoryView() {
-  const { products, status, updateStock } = useCatalog();
+  const { products, searchQuery, setSearchQuery, status, error, refresh } =
+    useCatalog();
   const { t } = useLocale();
-  const [searchTerm, setSearchTerm] = useState("");
-  const [adjustError, setAdjustError] = useState<string | null>(null);
 
-  const filtered = useMemo(() => {
-    const query = searchTerm.trim().toLowerCase();
+  const [productDialogOpen, setProductDialogOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [adjustProduct, setAdjustProduct] = useState<Product | null>(null);
+  const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
+
+  const isCatalogReady = status === "ready";
+
+  const filteredProducts = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
     if (!query) return products;
 
     return products.filter(
@@ -29,19 +51,21 @@ export function InventoryView() {
         product.sku.toLowerCase().includes(query) ||
         product.barcode.toLowerCase().includes(query)
     );
-  }, [products, searchTerm]);
+  }, [products, searchQuery]);
 
-  const handleAdjustStock = async (
-    productId: string,
-    currentStock: number,
-    delta: number
-  ) => {
-    setAdjustError(null);
-    try {
-      await updateStock(productId, Math.max(0, currentStock + delta));
-    } catch (err) {
-      setAdjustError(getErrorMessage(err, "Unable to update stock."));
-    }
+  const openNewProduct = () => {
+    setEditingProduct(null);
+    setProductDialogOpen(true);
+  };
+
+  const openEditProduct = (product: Product) => {
+    setEditingProduct(product);
+    setProductDialogOpen(true);
+  };
+
+  const closeProductDialog = (open: boolean) => {
+    setProductDialogOpen(open);
+    if (!open) setEditingProduct(null);
   };
 
   return (
@@ -50,19 +74,51 @@ export function InventoryView() {
       title={t.inventory.title}
       subtitle={t.inventory.subtitle}
       actions={
-        <Input
-          placeholder={t.inventory.filter_placeholder}
-          value={searchTerm}
-          onChange={(event) => setSearchTerm(event.target.value)}
-          shape="pill"
-          className={styles["filter"]}
-        />
+        <>
+          <Input
+            placeholder={t.inventory.filter_placeholder}
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            shape="pill"
+            className={styles["filter"]}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            shape="pill"
+            disabled={!isCatalogReady}
+            onClick={() => setCategoriesOpen(true)}
+            className={styles["toolbar-button"]}
+          >
+            <Folder size={16} />
+            {t.inventory.manage_categories}
+          </Button>
+          <Button
+            type="button"
+            shape="pill"
+            disabled={!isCatalogReady}
+            onClick={openNewProduct}
+            className={cx(styles["toolbar-button"], styles["new-button"])}
+          >
+            <PackagePlus size={16} />
+            {t.inventory.new_product}
+          </Button>
+        </>
       }
     >
-      {adjustError && (
-        <p className={cx(styles["state"], styles["error"])} role="alert">
-          {adjustError}
-        </p>
+      {status === "error" && error && (
+        <div className={cx(styles["state"], styles["error-banner"])} role="alert">
+          <span>{error}</span>
+          <Button
+            type="button"
+            size="sm"
+            shape="pill"
+            variant="outline"
+            onClick={() => void refresh()}
+          >
+            {t.inventory.retry}
+          </Button>
+        </div>
       )}
 
       <div className={styles["card"]}>
@@ -75,20 +131,20 @@ export function InventoryView() {
                 <th>{t.inventory.col_sku}</th>
                 <th>{t.inventory.col_price}</th>
                 <th>{t.inventory.col_stock}</th>
-                <th>{t.inventory.col_adjust}</th>
+                <th>{t.inventory.col_actions}</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 ? (
+              {filteredProducts.length === 0 ? (
                 <tr>
                   <td colSpan={6} className={styles["state"]}>
                     {status === "loading"
-                      ? "Loading catalog…"
-                      : t.pos.no_items_found}
+                      ? t.inventory.loading
+                      : t.inventory.empty}
                   </td>
                 </tr>
               ) : (
-                filtered.map((product) => {
+                filteredProducts.map((product) => {
                   const isLow = product.stock <= product.lowStockThreshold;
 
                   return (
@@ -108,9 +164,9 @@ export function InventoryView() {
                         </span>
                       </td>
                       <td className={styles["sku"]}>
-                        <div>{product.sku}</div>
+                        <div>{product.sku || "—"}</div>
                         <div className={styles["sku-code"]}>
-                          {product.barcode}
+                          {product.barcode || "—"}
                         </div>
                       </td>
                       <td className={styles["price"]}>
@@ -132,30 +188,37 @@ export function InventoryView() {
                         </span>
                       </td>
                       <td>
-                        <div className={styles["adjust"]}>
-                          <button
+                        <div className={styles["row-actions"]}>
+                          <Button
                             type="button"
-                            onClick={() =>
-                              void handleAdjustStock(product.id, product.stock, -1)
-                            }
-                            aria-label={`Decrease stock for ${product.name}`}
-                            className={styles["adjust-button"]}
+                            size="sm"
+                            shape="pill"
+                            variant="outline"
+                            onClick={() => openEditProduct(product)}
                           >
-                            <Minus size={12} />
-                          </button>
-                          <button
+                            <Pencil size={12} />
+                            {t.inventory.edit}
+                          </Button>
+                          <Button
                             type="button"
-                            onClick={() =>
-                              void handleAdjustStock(product.id, product.stock, 1)
-                            }
-                            aria-label={`Increase stock for ${product.name}`}
-                            className={cx(
-                              styles["adjust-button"],
-                              styles["adjust-plus"]
-                            )}
+                            size="sm"
+                            shape="pill"
+                            variant="secondary"
+                            onClick={() => setAdjustProduct(product)}
                           >
-                            <Plus size={12} />
-                          </button>
+                            <SlidersHorizontal size={12} />
+                            {t.inventory.adjust}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            shape="pill"
+                            variant="ghost"
+                            onClick={() => setHistoryProduct(product)}
+                          >
+                            <History size={12} />
+                            {t.inventory.history}
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -166,6 +229,44 @@ export function InventoryView() {
           </table>
         </div>
       </div>
+
+      {productDialogOpen && (
+        <ProductFormDialog
+          key={editingProduct?.id ?? "new"}
+          open={productDialogOpen}
+          onOpenChange={closeProductDialog}
+          product={editingProduct}
+        />
+      )}
+
+      {categoriesOpen && (
+        <CategoryManagerDialog
+          open={categoriesOpen}
+          onOpenChange={setCategoriesOpen}
+        />
+      )}
+
+      {adjustProduct && (
+        <StockAdjustmentDialog
+          key={adjustProduct.id}
+          open
+          onOpenChange={(open) => {
+            if (!open) setAdjustProduct(null);
+          }}
+          product={adjustProduct}
+        />
+      )}
+
+      {historyProduct && (
+        <MovementHistoryDialog
+          key={historyProduct.id}
+          open
+          onOpenChange={(open) => {
+            if (!open) setHistoryProduct(null);
+          }}
+          product={historyProduct}
+        />
+      )}
     </ViewShell>
   );
 }

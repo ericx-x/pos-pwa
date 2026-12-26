@@ -16,12 +16,28 @@ npm install
 npm run dev
 ```
 
-Production build:
+Production build and verification:
 
 ```bash
-npm run build
+npm run verify        # generated-artifact check + typecheck + lint
+npm run verify:full   # verify + production build
+npm run predeploy     # clean-tree check + verify:full
 npm run start
 ```
+
+## Documentation
+
+Project reference docs live in [`docs/`](./docs/README.md):
+
+- [`docs/architecture.md`](./docs/architecture.md) — layers, boundaries, and offline invariants
+- [`docs/data-model.md`](./docs/data-model.md) — canonical schema, generated artifacts, inventory ledger, outbox
+- [`docs/development.md`](./docs/development.md) — setup, scripts, conventions, troubleshooting
+- [`docs/testing.md`](./docs/testing.md) — verification gates and manual QA checklist
+- [`docs/deployment.md`](./docs/deployment.md) — build/runtime requirements and release pipeline
+- [`docs/roadmap.md`](./docs/roadmap.md) — completed and pending blocks
+- [`docs/decisions/`](./docs/decisions/0001-local-first-pglite.md) — architecture decision records
+
+CI runs `npm run verify:full` via `.github/workflows/ci.yml`.
 
 ## Local Supabase
 

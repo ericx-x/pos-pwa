@@ -5,6 +5,7 @@
   "scripts": {
     "db:generate-schema": "node scripts/generate-schema.mjs",
     "db:generate-supabase": "node scripts/generate-supabase.mjs",
+    "check:generated": "node scripts/check-generated.mjs",
     "supabase:start": "supabase start",
     "supabase:stop": "supabase stop",
     "supabase:status": "supabase status",
@@ -14,7 +15,11 @@
     "prebuild": "npm run db:generate-schema",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "verify": "node scripts/verify.mjs",
+    "verify:full": "node scripts/verify.mjs --build",
+    "predeploy": "node scripts/predeploy.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.8",

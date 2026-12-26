@@ -1,43 +1,21 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
+import { SCHEMA_FILES } from "./lib/schema-files.mjs";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const scriptPath = fileURLToPath(import.meta.url);
+const root = join(dirname(scriptPath), "..");
 const schemaDir = join(root, "db", "schema");
 const supabaseDir = join(root, "supabase");
 
-/**
- * Canonical schema order. Must stay in sync with db/schema/loader.ts and
- * scripts/generate-schema.mjs.
- */
-const SCHEMA_FILES = [
-  "extensions.sql",
-  "enums/enums.sql",
-  "stores.sql",
-  "users.sql",
-  "devices.sql",
-  "customers.sql",
-  "shifts.sql",
-  "catalog.sql",
-  "discounts.sql",
-  "inventory.sql",
-  "sales.sql",
-  "held_orders.sql",
-  "payments.sql",
-  "sync.sql",
-  "indexes/core.sql",
-  "procedures/core.sql",
-  "automation.sql",
-];
-
-const MIGRATION_FILE = join(
+export const MIGRATION_FILE = join(
   supabaseDir,
   "migrations",
   "20261225000000_initial_schema.sql"
 );
-const SEED_FILE = join(supabaseDir, "seed.sql");
+export const SEED_FILE = join(supabaseDir, "seed.sql");
 
 /**
  * Escapes a value as a SQL string literal.
@@ -259,9 +237,31 @@ COMMIT;
 `;
 }
 
-mkdirSync(dirname(MIGRATION_FILE), { recursive: true });
-writeFileSync(MIGRATION_FILE, buildMigrationSql(), "utf8");
-writeFileSync(SEED_FILE, await buildSeedSql(), "utf8");
+/**
+ * Builds every generated Supabase artifact without touching disk.
+ *
+ * @returns {Promise<{ migrationSql: string, seedSql: string }>} Generated SQL.
+ */
+export async function buildSupabaseArtifacts() {
+  const migrationSql = buildMigrationSql();
+  const seedSql = await buildSeedSql();
+  return { migrationSql, seedSql };
+}
 
-console.log(`Generated ${MIGRATION_FILE}`);
-console.log(`Generated ${SEED_FILE}`);
+/**
+ * Writes the generated migration and seed SQL files.
+ */
+async function main() {
+  const { migrationSql, seedSql } = await buildSupabaseArtifacts();
+
+  mkdirSync(dirname(MIGRATION_FILE), { recursive: true });
+  writeFileSync(MIGRATION_FILE, migrationSql, "utf8");
+  writeFileSync(SEED_FILE, seedSql, "utf8");
+
+  console.log(`Generated ${MIGRATION_FILE}`);
+  console.log(`Generated ${SEED_FILE}`);
+}
+
+if (resolve(process.argv[1] ?? "") === scriptPath) {
+  await main();
+}
